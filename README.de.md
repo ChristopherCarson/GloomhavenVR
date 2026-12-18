@@ -24,6 +24,12 @@
 </p>
 
 <p align="center">
+  <a href="https://unflatvr.com/game/pcvr/gloomhavenvr-mcfredward/">
+    <img src="docs/img/unflatvr-badge.svg" width="174" alt="GloomhavenVR auf UnflatVR" title="GloomhavenVR auf UnflatVR">
+  </a>
+</p>
+
+<p align="center">
   <a href="README.md"><img src="docs/img/flag-en.png" width="24" alt="English">&nbsp;English</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <img src="docs/img/flag-de.png" width="24" alt="Deutsch">&nbsp;<b>Deutsch</b>
