@@ -115,6 +115,7 @@ def main():
         bar_layout += '\n' + block(original['grab_bar_layout'], 'internal static float BottomClearance(')
         clamp = '\n'.join(block(original['spawn'], signature) for signature in (
             'private static string? SeatCentreAtEyeLevel(', 'private static bool TryGetBoardPlaneY(',
+            'private static bool TryGetSceneHeightY(',
             'internal static bool ClampAutoOpenBottomAboveScene(',
             'private static string? ApplyLevelMessageViewCone(',
             'private static string? ClampSpawnPose(', 'private struct HeightDecision',
@@ -122,7 +123,7 @@ def main():
         clamp += '\n' + re.search(r'private static float SceneBottomFloorY\([\s\S]*?;', original['spawn'])[0]
         clamp += '\n' + '\n'.join(re.search(r'private const float ' + name + r' = [^;]+;', original['spawn'])[0]
             for name in ('MaxSpawnPitchDeg', 'LevelMsgMaxSpawnPitchDeg', 'LevelMsgMaxOffGazeDeg',
-                         'SteepGazePullFactor', 'BoardTopClearanceMeters', 'MaxAboveEyeMeters'))
+                         'SteepGazePullFactor', 'BoardTopClearanceMeters', 'ScenarioWallTopWu', 'MaxAboveEyeMeters'))
         clamp += '\n' + re.search(r'private const float WindowDistanceMeters = [^;]+;', original['core'])[0]
         sources = {
             'Grab.cs': prefix + 'internal sealed partial class GrabbableModal {\n' + grab + '\n}}',
@@ -225,6 +226,8 @@ def main():
              'unmoved Victory window expanding downward after reveal lifts only Y to keep Continue and control bar above the scene'),
             ('user-drag-overridden', 'Clamp.cs', 'if (wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.PeerPlaced || wp.Grab.IsGrabbed))', 'if (false && wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.PeerPlaced || wp.Grab.IsGrabbed))',
              'a window deliberately dragged below the scene by the user is never lifted back up'),
+            ('scenario-wall-height-dropped', 'Clamp.cs', 'VRModeStateMachine.ScenarioBoardExists\n                ? boardY + Mathf.Max(BoardTopClearanceMeters * safeScale, ScenarioWallTopWu)\n                : boardY;', 'boardY;',
+             'scenario auto-opened Victory window bottom and control bar clear standing dungeon wall height even when zoomed in'),
         ]
         if args.case:
             unknown = set(args.case) - {item[0] for item in variants}

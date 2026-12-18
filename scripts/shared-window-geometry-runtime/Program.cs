@@ -571,6 +571,23 @@ public static class InteractionProgram
         Check(Vector3.Distance(chainGrab.Frame.position, userBelowScene) < .001f,
             "a tutorial window opened on a user-placed chain pose below the scene is never lifted");
 
+        // 7. Scenario dungeon room (Build 780 live Virtual HMD catch): standing dungeon walls rise
+        // ~3.4-4.2 wu above FocusPoint.y even when zoomed in (scale=6.0 -> 0.30*scale=1.8 wu < 4.2 wu).
+        VRModeStateMachine.ScenarioBoardExists = true;
+        foreach (float scenScale in new[] { 11.32f, 6.0f, 20.0f })
+        {
+            float expectedSceneTop = boardY + Mathf.Max(0.30f * scenScale, 4.2f);
+            Vector2 scenHalf = new(0.55f * scenScale, 0.32f * scenScale);
+            float scenBarDrop = GrabBarLayout.BottomClearance(scenHalf.y, scenScale);
+            Vector3 scenEye = new(0f, boardY + 0.30f * scenScale, 0f);
+            Vector3 scenPos = scenEye + Vector3.forward * (1.40f * scenScale);
+            ModalFallback.ClampHeightDecision(scenEye, Vector3.forward, ref scenPos, scenScale, scenHalf,
+                centreAtEyeLevel: true, out _, out _, out _, out bool scenFloorWon);
+            Check(scenFloorWon && scenPos.y - scenHalf.y - scenBarDrop >= expectedSceneTop - .002f,
+                "scenario auto-opened Victory window bottom and control bar clear standing dungeon wall height even when zoomed in");
+        }
+        VRModeStateMachine.ScenarioBoardExists = false;
+
         ModalFallback.ClearRegistered();
         CameraController.s_CameraController = null!;
         VRModeStateMachine.TableInFrontOfPlayer = false;

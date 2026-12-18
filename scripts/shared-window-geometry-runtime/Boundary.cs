@@ -6,7 +6,11 @@ internal sealed class CameraController
     internal static CameraController s_CameraController = null!;
     internal Vector3 FocusPoint;
 }
-internal static class VRModeStateMachine { internal static bool TableInFrontOfPlayer; }
+internal static class VRModeStateMachine
+{
+    internal static bool TableInFrontOfPlayer;
+    internal static bool ScenarioBoardExists;
+}
 
 internal static class UnityGameEditorRuntime
 {

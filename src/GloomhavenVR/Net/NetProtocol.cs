@@ -655,8 +655,15 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 779;
+    public const ushort ModBuild = 780;
 
+    // ModBuild780 — Issue #32 follow-up caught by live Windows SteamVR Virtual HMD testing:
+    //   * In 3D scenarios (VRModeStateMachine.ScenarioBoardExists), TryGetSceneHeightY now
+    //     clears the actual standing room wall/pillar height (max(BoardTopClearanceMeters * scale,
+    //     ScenarioWallTopWu = 4.2 wu)) above the orbit-focus floor plane instead of only the bare
+    //     floor plane (y=0), so auto-opened Victory Continue buttons and grab bars float cleanly
+    //     above the stone room walls at every zoom scale while map-table heights and manual user
+    //     drags below the scene remain untouched.
     // ModBuild779 — resolve GitHub issues #31 and #32 sustainably:
     //   * Issue #31 (MR passthrough clipping on recessed MenuDepth windows): give converted
     //     panels carrying active MenuDepth content a shared opaque Blend One Zero MR backing

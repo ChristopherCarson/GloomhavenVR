@@ -117,6 +117,17 @@ internal static partial class ModalFallback
     /// </summary>
     private const float BoardTopClearanceMeters = 0.30f;
 
+    /// <summary>
+    /// Issue #32 (live Virtual HMD verification on Build 779): standing scenario dungeon/fort/forest
+    /// walls and pillars rise ~3.3–4.2 world units above <see cref="TryGetBoardPlaneY"/> (the floor
+    /// plane under the hexes). Clamping only against the bare floor plane still left an auto-opened
+    /// Victory window's Continue button and grab bar buried behind the stone room walls. Taking the
+    /// max of <see cref="BoardTopClearanceMeters"/> × scale and this world-unit ceiling keeps every
+    /// auto-opened window bottom and control bar above the actual room geometry across all zoom
+    /// scales without affecting map-table heights or user-moved windows.
+    /// </summary>
+    private const float ScenarioWallTopWu = 4.2f;
+
     /// <summary>Request B: the board floor / overlap raise never lifts a window above eye level +
     /// this margin — still BELOW the top of the head, so the window stays in comfortable view and
     /// is never pushed overhead. A little headroom (was 0.05 m) lets a tall window rise far enough
@@ -261,6 +272,33 @@ internal static partial class ModalFallback
     }
 
     /// <summary>
+    /// Issue #32: world Y of the current scene's visible top surface that auto-opening windows must
+    /// clear with their bottom edge and grab bar. On the 3D map room this is the measured parchment
+    /// table top; in a 3D scenario it clears both the standing room walls/pillars
+    /// (<see cref="ScenarioWallTopWu"/>) and the real-meter tabletop prop clearance
+    /// (<see cref="BoardTopClearanceMeters"/> × scale) so Victory's Continue button and grab bar
+    /// never open buried inside stone room walls.
+    /// </summary>
+    private static bool TryGetSceneHeightY(float scale, out float sceneY)
+    {
+        if (TryMapTableTopWorldY(out float tableTopY, out _))
+        {
+            sceneY = tableTopY;
+            return true;
+        }
+        if (TryGetBoardPlaneY(out float boardY))
+        {
+            float safeScale = scale > 0.0001f ? scale : 1f;
+            sceneY = VRModeStateMachine.ScenarioBoardExists
+                ? boardY + Mathf.Max(BoardTopClearanceMeters * safeScale, ScenarioWallTopWu)
+                : boardY;
+            return true;
+        }
+        sceneY = 0f;
+        return false;
+    }
+
+    /// <summary>
     /// Issue #32: minimum world Y for an auto-opening window's CENTRE so neither the window's own
     /// bottom edge (e.g. Victory's Continue button) nor its grab bar hangs below the current scene
     /// height <paramref name="sceneY"/>. Purely spawn / auto-open: never overrides a deliberate
@@ -274,12 +312,12 @@ internal static partial class ModalFallback
     /// <summary>
     /// Issue #32 helper for dedicated auto-opening surfaces (confirmation dialogs, video, non-user
     /// tutorial chains, story recovery): lifts ONLY <paramref name="pos"/>.y if the window's bottom
-    /// (and optional grab bar) would land below the current scene plane. Returns true when lifted.
+    /// (and optional grab bar) would land below the current scene height. Returns true when lifted.
     /// </summary>
     internal static bool ClampAutoOpenBottomAboveScene(ref Vector3 pos, float halfHeight,
         float scale, bool includeGrabBar = true)
     {
-        if (!TryGetBoardPlaneY(out float sceneY))
+        if (!TryGetSceneHeightY(scale, out float sceneY))
             return false;
         float floorY = SceneBottomFloorY(sceneY, halfHeight, scale, includeGrabBar);
         if (pos.y >= floorY)
@@ -330,15 +368,15 @@ internal static partial class ModalFallback
         }
         // Issue #32: rotating back toward a steep downward tutorial gaze must never push the
         // auto-opened window's bottom or grab bar below the scene height.
-        if (TryGetBoardPlaneY(out float tutorialBoardY))
+        if (TryGetSceneHeightY(scale, out float tutorialSceneY))
         {
-            float tutorialSceneFloorY = SceneBottomFloorY(tutorialBoardY, halfSize.y, scale,
+            float tutorialSceneFloorY = SceneBottomFloorY(tutorialSceneY, halfSize.y, scale,
                 includeGrabBar: true);
             if (pos.y < tutorialSceneFloorY)
             {
                 float droppedY = pos.y;
                 pos.y = tutorialSceneFloorY;
-                string floorNote = $"held above scene plane {tutorialBoardY:F2} (y {droppedY:F2} -> {tutorialSceneFloorY:F2}) so bottom and control bar stay above the scene";
+                string floorNote = $"held above scene height {tutorialSceneY:F2} (y {droppedY:F2} -> {tutorialSceneFloorY:F2}) so bottom and control bar stay above the scene";
                 note = note == null ? floorNote : $"{note}; {floorNote}";
             }
         }
@@ -407,13 +445,14 @@ internal static partial class ModalFallback
         if (TryGetBoardPlaneY(out float boardY))
         {
             float boardTopFloorY = boardY + BoardTopClearanceMeters * scale + half.y;
-            // Issue #32: hard scene-height floor on auto-open. ModBuild 351's eye-level cap still
-            // beats the soft 0.30 m BoardTopClearanceMeters prop margin so tall menus at normal
-            // vantage heights are not pushed overhead — but an auto-opening window's bottom edge
-            // (e.g. Victory's Continue button) and grab bar must never open below the current
-            // scene plane itself. Deliberate player drags below the scene remain untouched because
-            // this clamp runs only on auto-open / initial spawn.
-            float sceneFloorY = SceneBottomFloorY(boardY, half.y, scale, includeGrabBar: true);
+            // Issue #32: hard scene-height floor on auto-open. In scenarios, sceneSurfaceY clears
+            // standing room walls/pillars (and BoardTopClearanceMeters * scale) so an auto-opening
+            // window's bottom edge (e.g. Victory's Continue button) and grab bar never open buried
+            // inside room walls; on the map table it clears the parchment table surface. Deliberate
+            // player drags below the scene remain untouched because this clamp runs only on auto-open.
+            float sceneSurfaceY = TryGetSceneHeightY(scale, out float resolvedSceneY)
+                ? resolvedSceneY : boardY;
+            float sceneFloorY = SceneBottomFloorY(sceneSurfaceY, half.y, scale, includeGrabBar: true);
             float eyeCapY = centreAtEyeLevel
                 ? headPos.y
                 : headPos.y + MaxAboveEyeMeters * scale;
@@ -457,8 +496,8 @@ internal static partial class ModalFallback
             if (raised)
             {
                 string floor = sceneFloorWon
-                    ? $"raised y {pos.y:F2} → {targetY:F2} — THE SCENE FLOOR DECIDED IT: scene plane "
-                      + $"{boardY:F2} + half-height {half.y:F2} + grab-bar clearance = "
+                    ? $"raised y {pos.y:F2} → {targetY:F2} — THE SCENE FLOOR DECIDED IT: scene height "
+                      + $"{sceneSurfaceY:F2} + half-height {half.y:F2} + grab-bar clearance = "
                       + $"{sceneFloorY:F2}, which exceeds the eye cap of {eyeCapY:F2}, so the "
                       + "window bottom and control bar stay above the current scene on auto-open"
                     : eyeCapWon
@@ -2175,13 +2214,6 @@ internal static partial class ModalFallback
     {
         if (Converted.Count == 0)
             return;
-        float sceneY;
-        if (TryMapTableTopWorldY(out float tableTopY, out _))
-            sceneY = tableTopY;
-        else if (TryGetBoardPlaneY(out float boardY))
-            sceneY = boardY;
-        else
-            return;
 
         bool online = SharedWindows.SessionIsOnline();
         for (int i = 0; i < Converted.Count; i++)
@@ -2217,8 +2249,11 @@ internal static partial class ModalFallback
                 wp.Grab?.SharedReferenceWorldScale ?? 0f) * wp.ExtraScale;
             Transform? frame = wp.Grab != null ? ((IPanelGrabOwner)wp.Grab).GrabRoot : null;
             float grabScale = frame != null ? Mathf.Max(frame.localScale.y, 1e-4f) : 1f;
+            float effectiveScale = baseScale * grabScale;
+            if (!TryGetSceneHeightY(effectiveScale, out float sceneY))
+                continue;
             Vector2 half = PanelWorldHalfSize(wp.Panel, renderScale * grabScale);
-            float minCenterY = SceneBottomFloorY(sceneY, half.y, baseScale * grabScale,
+            float minCenterY = SceneBottomFloorY(sceneY, half.y, effectiveScale,
                 includeGrabBar: wp.Grab != null);
 
             Vector3 currentPos = frame != null ? frame.position : wp.Panel.HostGo.transform.position;
@@ -2237,7 +2272,7 @@ internal static partial class ModalFallback
                 StoreChainPose(wp);
             VRLog.Info("WorldUI", $"MODAL SCENE FLOOR: '{PanelLogName(wp.Panel)}' grew after content fit "
                                   + $"— lifted y {currentPos.y:F2} -> {minCenterY:F2} so bottom and control "
-                                  + $"bar stay above scene plane {sceneY:F2} (never user-moved).");
+                                  + $"bar stay above scene height {sceneY:F2} (never user-moved).");
         }
     }
 
