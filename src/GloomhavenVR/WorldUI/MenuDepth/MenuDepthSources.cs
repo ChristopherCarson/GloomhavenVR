@@ -33,6 +33,7 @@ internal static class MenuDepthSources
     private static int _directPrimeFrame = -1, _primeFailures;
     private static MenuDepthDirectCleanup? _directCleanup;
     internal static int ExcludedDirectLayers { get; set; }
+    internal static event Action? BeforeAnyCapture;
     internal static event Action<Camera>? BeforeHeadCapture;
     private static readonly List<Component> RayFilters = new(8);
     internal static bool HasPreparedSources => _startedCount != 0;
@@ -97,6 +98,11 @@ internal static class MenuDepthSources
     internal static bool HasContent(Transform root)
     {
         FlushPendingContent();
+        return HasRegisteredContent(root);
+    }
+
+    internal static bool HasRegisteredContent(Transform root)
+    {
         for (int i = Sources.Count - 1; i >= 0; i--)
         {
             IMenuDepthSource source = Sources[i];
@@ -553,6 +559,9 @@ internal static class MenuDepthSources
         try
         {
             FlushPendingContent();
+            // Let presentation consumers (e.g. MrBacking) align depth state with
+            // freshly flushed MenuDepth content before offscreen or direct draws.
+            BeforeAnyCapture?.Invoke();
             // Run all offscreen coordinators before any direct source lease is
             // held across this head draw. Subscriber order must not change it.
             BeforeHeadCapture?.Invoke(camera);
