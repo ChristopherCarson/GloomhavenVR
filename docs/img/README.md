@@ -801,8 +801,9 @@ on both GitHub backgrounds. The original wordmark file is unchanged.
 
 ## UnflatVR listing badge
 
-`unflatvr-badge.svg` (194 × 40 viewBox, displayed at 174 px wide in `README.md` and `README.de.md`)
-is an original vector badge linking to the mod's listing on UnflatVR (GitHub issue #30). All icon
-shapes and letterforms are drawn as pure SVG paths with zero external font dependencies, styled on a
-dark obsidian pill with a cyan rim so a single file remains legible on both GitHub light and dark
-themes without copying third-party site artwork.
+`unflatvr-badge.svg` (118 × 20 viewBox, displayed at `height="20"` beside the 117 × 20
+`Buy me a coffee` badge in `README.md` and `README.de.md`) is an original vector badge linking to
+the mod's listing on UnflatVR (GitHub issue #30). All icon shapes and letterforms are drawn as pure
+SVG paths with zero external font dependencies, styled on a dark obsidian pill (`rx="3"`) with a
+cyan rim so a single file remains legible on both GitHub light and dark themes without copying
+third-party site artwork.

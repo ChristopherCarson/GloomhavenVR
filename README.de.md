@@ -21,11 +21,8 @@
   <a href="https://buymeacoffee.com/mcfredward">
     <img src="https://img.shields.io/badge/Buy me a coffee-ffdd00.svg?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee">
   </a>
-</p>
-
-<p align="center">
   <a href="https://unflatvr.com/game/pcvr/gloomhavenvr-mcfredward/">
-    <img src="docs/img/unflatvr-badge.svg" width="174" alt="GloomhavenVR auf UnflatVR" title="GloomhavenVR auf UnflatVR">
+    <img src="docs/img/unflatvr-badge.svg" height="20" alt="GloomhavenVR auf UnflatVR" title="GloomhavenVR auf UnflatVR">
   </a>
 </p>
 
