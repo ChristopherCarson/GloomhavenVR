@@ -655,7 +655,23 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 778;
+    public const ushort ModBuild = 779;
+
+    // ModBuild779 — resolve GitHub issues #31 and #32 sustainably:
+    //   * Issue #31 (MR passthrough clipping on recessed MenuDepth windows): give converted
+    //     panels carrying active MenuDepth content a shared opaque Blend One Zero MR backing
+    //     material with _ZWrite = 0 (synced in Update, LateUpdate, and MenuDepthSources
+    //     BeforeAnyCapture right after FlushPendingContent). Recessed MenuDepth heightfields
+    //     and behind-glass 3D characters are no longer clipped back to coplanar parchment by
+    //     the 2 mm MR backing plate, while opaque backing coverage, nearer physical occlusion,
+    //     and non-MenuDepth depth-writing plates remain unchanged.
+    //   * Issue #32 (auto-open window scene-height floor): limit auto-opened windows (including
+    //     Victory / ResultsPanel, tutorial level messages, confirmation dialogs, story recovery,
+    //     video, and late post-reveal downward fit growth on unmoved windows) so their bottom
+    //     edge and grab bar stay at or above the current scene height. ModBuild 351 eye-level
+    //     centering holds when already clear, shared multiplayer openings retain zoom-independent
+    //     captured references, and deliberate player/peer drags below the scene remain untouched.
+    //   * No wire format change.
 
     // ModBuild778 — restore converted panels cleanly at shutdown when Unity has
     // already destroyed their hosts. Retain both reveal diagnostics and the

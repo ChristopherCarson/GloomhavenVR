@@ -104,6 +104,16 @@ internal static partial class ModalFallback
         /// </summary>
         public int PoseRePlacedAtFit;
 
+        /// <summary>Issue #32: the last <see cref="ConvertedPanel.FitAppliedGeneration"/> checked
+        /// against the auto-open scene-height floor after reveal. Zero work on steady frames;
+        /// prevents late downward content growth (e.g. Victory's delayed stats/Continue reveal)
+        /// from pushing an unmoved window's bottom or grab bar below the scene.</summary>
+        public int SceneFloorFitGeneration;
+
+        /// <summary>True when a level-message window inherited a chain pose that the player had
+        /// deliberately placed/grabbed (so auto-open scene-floor clamping must respect it).</summary>
+        public bool OpenedFromUserChain;
+
         /// <summary>
         /// Item 6 (parallel windows): a player-reachable menu
         /// (<see cref="MenuWindowFamily.IsGameOwnedMenu"/>) is

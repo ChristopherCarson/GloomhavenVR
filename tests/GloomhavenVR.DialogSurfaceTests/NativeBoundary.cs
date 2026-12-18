@@ -154,7 +154,7 @@ namespace UnityEngine
         // final placement pixels are exercised by levelup-native-runtime.
         internal Vector3 TransformVector(Vector3 vector) => vector;
         internal void SetPositionAndRotation(Vector3 point,Quaternion facing) { position=point;rotation=facing; }
-        internal Vector3 forward => new(0,0,1);
+        internal Vector3 forward = new(0,0,1);
         internal Vector3 localPosition;
         internal Vector3 localScale = Vector3.one;
         internal Quaternion localRotation = Quaternion.identity;
@@ -174,7 +174,7 @@ namespace UnityEngine
         internal Vector2 sizeDelta = new(1920,1080);
         internal Rect rect => new(sizeDelta);
     }
-    internal readonly struct Rect { internal readonly Vector2 size; internal Rect(Vector2 size) { this.size=size; } }
+    internal readonly struct Rect { internal readonly Vector2 size; internal float height => size.y; internal Rect(Vector2 size) { this.size=size; } }
     internal struct Quaternion { internal float w; internal static Quaternion identity => new(){w=1}; }
     internal sealed class Renderer : Component { }
 }
@@ -227,9 +227,11 @@ namespace GloomhavenVR.Hands.Interact
 namespace GloomhavenVR.WorldUI
 {
     internal sealed class Flag { internal bool Value = true; }
+    internal sealed class FloatDial { internal float Value = 1f; }
     internal static class WorldUIConfig
     {
         internal static readonly Flag Dialogs = new();
+        internal static readonly FloatDial CanvasScaleMm = new();
         internal static bool ConversionActive = true;
     }
     internal static class TownServicePresentation { internal static bool Owned=false;internal static bool OwnsWindow(UIWindow window)=>Owned; }
@@ -322,12 +324,23 @@ namespace GloomhavenVR.WorldUI
             ActivePanels.Clear(); Converts = Releases = Transfers = CompositeReleases = Placements = 0; Last = LastDestination = null;
             PanelSupersample.Bindings.Clear();
             ReturnNull = ThrowConvert = ThrowPlace = ThrowRelease = false;
+            ModalFallback.SceneFloorActive = false; ModalFallback.SceneFloorPlaneY = 0f;
             WorldCamera = new Camera();
         }
     }
     internal static class ChromeParkTuning { internal const float OffsetEpsilonPx = 0.1f; }
     internal static class ModalFallback
     {
+        internal static bool SceneFloorActive;
+        internal static float SceneFloorPlaneY;
+        internal static bool ClampAutoOpenBottomAboveScene(ref Vector3 pos, float halfHeight, float scale, bool includeGrabBar = true)
+        {
+            if (!SceneFloorActive) return false;
+            float floorY = SceneFloorPlaneY + Math.Max(halfHeight, 0f);
+            if (pos.y >= floorY) return false;
+            pos.y = floorY;
+            return true;
+        }
         internal static bool ReleaseForComposite(UIWindow window)
         {
             ++CanvasConversion.CompositeReleases;

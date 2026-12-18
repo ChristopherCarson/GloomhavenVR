@@ -46,6 +46,7 @@ namespace GloomhavenVR.WorldUI
     internal static class SharedWindows
     {
         internal static bool Online = true;
+        internal static bool SessionIsOnline() => Online;
         internal static SharedWindowKind KindOf(FixtureWindow? window) => window?.Kind ?? SharedWindowKind.None;
         internal static bool ParticipatesHere(SharedWindowKind kind) => Online && kind != SharedWindowKind.None;
     }
@@ -80,6 +81,8 @@ namespace GloomhavenVR.WorldUI
         internal RectTransform Target = null!;
         internal bool IsAlive => HostGo != null;
         internal bool RenderHidden = false, OwnerRenderHidden = false, RevealPending = false;
+        internal bool PoseOwnedExternally = false;
+        internal int FitAppliedGeneration = 0;
         internal Vector2 SharedDesignFrame;
         internal string SharedDesignSource = "";
         internal SharedWindowKind SharedDesignKind;
@@ -117,7 +120,7 @@ namespace GloomhavenVR.WorldUI
         private readonly FixtureHandle _handle = new();
         private bool _shared, _visualValid, _easing, _updatePosValid;
         private SharedWindowKind _sharedKind;
-        private bool UserMoved;
+        internal bool UserMoved;
         internal bool PeerPlaced;
         private Vector3 _visualPos, _updatePos;
         private Quaternion _visualRot = Quaternion.identity;
@@ -171,13 +174,38 @@ namespace GloomhavenVR.WorldUI
             internal GrabbableModal? Grab;
             internal SpawnAnchor SpawnAnchor;
             internal bool PoseRePlaceDone = false;
+            internal bool HoverCard = false;
+            internal bool OpenedFromUserChain = false;
+            internal int SceneFloorFitGeneration = 0;
             internal float ExtraScale = 1f;
         }
         private static readonly System.Collections.Generic.List<WindowPanel> Converted = new();
         private static SpawnAnchor s_lastSpawnAnchor;
+        private static bool TryMapTableTopWorldY(out float topWorldY, out float frameScale) { topWorldY = 0f; frameScale = 1f; return false; }
+        private static bool IsLevelMessageWindow(UIWindow? window) => false;
+        private static void StoreChainPose(WindowPanel wp) { }
+        private static string PanelLogName(ConvertedPanel panel) => panel.HostGo != null ? panel.HostGo.name : "<panel>";
         internal static void NoteSharedAnchorSpent(SharedWindowKind kind, string why) { }
-        internal static void Register(ConvertedPanel panel, GrabbableModal grab, UIWindow? window = null)
-        { Converted.Add(new WindowPanel { Panel = panel, Grab = grab, Window = window }); }
+        internal static void Register(ConvertedPanel panel, GrabbableModal grab, UIWindow? window = null, float extraScale = 1f, bool openedFromUserChain = false)
+        { Converted.Add(new WindowPanel { Panel = panel, Grab = grab, Window = window, ExtraScale = extraScale, OpenedFromUserChain = openedFromUserChain }); }
+        internal static void ClearRegistered() => Converted.Clear();
+        internal static void RunAutoOpenSceneFloor() => TickAutoOpenSceneFloor();
+        internal static void RunTutorialViewCone(Vector3 head, Vector3 forward, Vector2 half, float scale, ref Vector3 position)
+        {
+            ClampSpawnPose(head, forward, ref position, scale, half, LevelMsgMaxSpawnPitchDeg, false, out HeightDecision _);
+            ApplyLevelMessageViewCone(head, forward, half, scale, ref position);
+        }
+        internal static bool ClampHeightDecision(Vector3 head, Vector3 forward, ref Vector3 position,
+            float scale, Vector2 half, bool centreAtEyeLevel,
+            out float boardFloor, out float sceneFloor, out bool eyeCapWon, out bool sceneFloorWon)
+        {
+            ClampSpawnPose(head, forward, ref position, scale, half,
+                centreAtEyeLevel ? MaxSpawnPitchDeg : LevelMsgMaxSpawnPitchDeg,
+                centreAtEyeLevel, out HeightDecision result);
+            boardFloor = result.BoardTopFloorY; sceneFloor = result.SceneFloorY;
+            eyeCapWon = result.EyeCapWon; sceneFloorWon = result.SceneFloorWon;
+            return result.Have;
+        }
         internal static bool RewardPlacementFailed(UIWindow? window) => false;
         internal static ConvertedPanel? PanelFor(UIWindow? window)
         { foreach (var wp in Converted) if (ReferenceEquals(window, wp.Window) && window != null) return wp.Panel; return null; }

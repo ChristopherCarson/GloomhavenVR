@@ -262,6 +262,14 @@ internal static partial class NativeVideoWindow
         VRLayers.Apply(root);
         Camera head = CanvasConversion.WorldCamera!;
         ComputeInitialSpawn(head, out Vector3 position, out Quaternion rotation);
+        float videoExtraScale = SharedWindowSizeLaw.ExtraScale(host.sizeDelta, WorldUIConfig.CanvasScaleMm.Value);
+        float videoPlacementScale = SharedPlacementRequired
+            ? SharedWindowSize.ReferenceWorldScale
+            : PanelLayout.WorldScale;
+        float videoHalfHeight = host.sizeDelta.y * 0.5f * WorldUIConfig.CanvasScaleMm.Value * 0.001f
+            * videoExtraScale * videoPlacementScale;
+        ModalFallback.ClampAutoOpenBottomAboveScene(ref position, videoHalfHeight, videoPlacementScale,
+            includeGrabBar: true);
         if (source == _remoteSource && !SharedPlacementRequired)
         {
             position = _remotePosition;
@@ -272,7 +280,7 @@ internal static partial class NativeVideoWindow
         root.SetActive(true);
         UguiPokeSurfaces.Register(canvas);
         _grab = new GrabbableModal();
-        _grab.Build(_panel, SharedWindowSizeLaw.ExtraScale(host.sizeDelta, WorldUIConfig.CanvasScaleMm.Value),
+        _grab.Build(_panel, videoExtraScale,
             "Native video");
         // The native movie can span a scene unload. Its ordinary grab holder must survive
         // for exactly as long as the persistent movie canvas, and Close destroys both.
