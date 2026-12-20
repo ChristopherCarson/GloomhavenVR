@@ -90,11 +90,14 @@ namespace GloomhavenVR.WorldUI {
  internal StoryRecoveryFlight? StoryRecoveryFlight;
  internal StoryRecoveryFlight? StoryRecoveryPublication;
  internal object? SpawnAnchor;internal bool PoseRePlaceDone,ReflowCancelled;
+ internal float ExtraScale=1f;
  }
  private static readonly List<WindowPanel> Converted=new();private const float WindowDistanceMeters=.95f;internal static SharedWindowKind Kind=SharedWindowKind.ScenarioStory;
  internal static bool Reflow;
  private static bool SharedReflowActive(SharedWindowKind kind)=>Reflow;
  private static bool ReflowVisible(WindowPanel wp)=>wp.Panel.HostGo.activeSelf&&!wp.Panel.RenderHidden;
+ private static Vector2 PanelWorldHalfSize(ConvertedPanel panel,float worldScale)=>Vector2.zero;
+ internal static bool ClampAutoOpenBottomAboveScene(ref Vector3 pos,float halfHeight,float worldScale,bool includeGrabBar)=>false;
  internal static WindowPanel Add(Transform root){var w=new WindowPanel{Panel=new ConvertedPanel{HostGo=root.gameObject},Grab=new GrabbableModal{Root=root}};Converted.Clear();Converted.Add(w);return w;}
  internal static void PollAt(float now){_nextStoryRecoveryPoll=0;TickStoryRecovery(now);}
  internal static void FrameAt(float now)=>TickStoryRecovery(now);

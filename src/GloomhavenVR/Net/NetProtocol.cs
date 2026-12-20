@@ -655,7 +655,18 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 780;
+    public const ushort ModBuild = 781;
+
+    // ModBuild781 — FrosthavenVR multi-row hand fan, choreography, insertion outline overlay,
+    //   pitch angle & curated VR Options parity (with defaults & Record 28 multiplayer sync):
+    //   * Ported HandFanRows, CardFanLayout and CardRowFlight (cross-row 0.34 s / 36 mm arc &
+    //     same-row 0.20 s slide), held-slot vacancy preservation, per-row toe-in & depth ordering,
+    //     close-range upper-row reading pitch, multi-row insertion guards, smoothed row-local
+    //     hover split, soft-deadzone fan root pose and configurable FanPitchDegrees (default 12°).
+    //   * Upgraded hand-fan insertion overlay (local + RemoteHandFan) to FrosthavenVR's 96x96
+    //     mipmapped SDF rounded-rect gold outline (1.07x) with panel-ladder depth ranking preserved.
+    //   * Added curated Board & cards > Hand fan (Handfächer) section (12 rows, FrosthavenVR order
+    //     & defaults) and synced the 5 new fan dials over Record 28 (ids 182, 183, 205, 240, 241).
 
     // ModBuild780 — Issue #32 follow-up caught by live Windows SteamVR Virtual HMD testing:
     //   * In 3D scenarios (VRModeStateMachine.ScenarioBoardExists), TryGetSceneHeightY now
@@ -29238,6 +29249,12 @@ internal static class NetProtocol
     /// </summary>
     public const byte TuneFanFollowSmoothing = 181;
 
+    /// <summary>[Cards] FanRowGap — vertical gap between stacked hand-fan rows as a fraction of card height.</summary>
+    public const byte TuneFanRowGap = 182;
+
+    /// <summary>[Cards] FanRowSpread — horizontal card spacing multiplier in the multi-row hand fan.</summary>
+    public const byte TuneFanRowSpread = 183;
+
     /// <summary>[Cards] RestStackSpacing — the same control for the short/long REST discs, as a
     /// multiple of that board's own rest-pad pitch. Successor to the retired per-board id 66; see
     /// <see cref="TuneButtonStackSpacing"/> for why it is a factor.</summary>
@@ -29295,6 +29312,9 @@ internal static class NetProtocol
     /// <summary>[Hands] GlovePinkyCounterAbduction — the little finger's splay at full curl, which
     /// is the one that reads as a mannered hand when it disagrees between two clients.</summary>
     public const byte TuneHandPinkySplay = 204;
+
+    /// <summary>[Cards] FanPitchDegrees — hand-fan reading pitch angle in degrees around its local horizontal axis.</summary>
+    public const byte TuneFanPitchDegrees = 205;
 
     // COUNT (1 B).
 
@@ -29469,6 +29489,12 @@ internal static class NetProtocol
     /// <para>[Cards] FanGazeBias.</para>
     /// </summary>
     public const byte TuneFanGazeBiasOn = 239;
+
+    /// <summary>[Cards] FanRowsEnabled — whether the owner splits long hands into multiple stacked rows.</summary>
+    public const byte TuneFanRowsEnabledOn = 240;
+
+    /// <summary>[Cards] FanCardsPerRow — maximum cards per row when multi-row hand fan is enabled.</summary>
+    public const byte TuneFanCardsPerRow = 241;
 
     /// <summary>
     /// RESERVED, AND NEVER LIVE — the id <see cref="TuneCardDustOn"/> was mistakenly given in

@@ -171,6 +171,7 @@ internal static class Program
             FanReflowVectors.Run(t);
             FanInteractionVectors.Run(t);
             FanInsertionGapVectors.Run(t);
+            HandFanRowsVectors.Run(t);
             CardPlumeVectors.Run(t);
             TooltipPlumeVectors.Run(t);
             CardResidentVectors.Run(t);

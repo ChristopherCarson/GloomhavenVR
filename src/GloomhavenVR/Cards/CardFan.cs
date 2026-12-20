@@ -42,10 +42,46 @@ internal sealed class CardFan
     private bool _followInit;
 
     // Hand reorder: the active insertion GAP (0..n, -1 = none) while a fan-originating card is
-    // held over the fan. Cards on either side slide apart to open room and a board-slot-style
-    // glow overlay marks the drop point. Driven by the driver via SetInsertionGap each frame.
+    // held over the fan. Cards on either side slide apart to open room and a rounded-rect gold
+    // outline overlay marks the drop point. Driven by the driver via SetInsertionGap each frame.
     private int _insertGap = -1;
-    private GameObject? _overlay; // the gold gap glow (shared CardGlow recipe); child of _root
+    private int _insertRow = -1;
+    private HandFanRows.Gap? _candidateGap;
+    private HandFanRows.Gap? _activeGap;
+    private GameObject? _overlay; // FrosthavenVR SDF rounded-rect gold outline; child of _root
+
+    // FrosthavenVR multi-row hand fan, held-slot vacancy preservation, cross-row/same-row flight
+    // choreography, smoothed row-local hover split and soft-deadzone head smoothing.
+    private readonly HandFanRows _fanRows = new();
+    private readonly List<(CardFanLayout.Plane Plane, float Roll)> _fanPlanes = new(16);
+    private readonly Dictionary<VRCard, CardMotionState> _cardMotion = new();
+    private readonly Dictionary<VRCard, float> _splitOffsets = new();
+    private readonly List<VRCard> _motionPrune = new(8);
+    private VRCard? _heldCard;
+    private int _heldSlot = -1;
+    private Vector3 _smoothedHead;
+    private bool _hasSmoothedHead;
+    private float _openClock;
+    private int _animFrame = -1;
+    private bool _hasActiveRowFlight;
+    private bool _hasActiveSplit;
+
+    private sealed class CardMotionState
+    {
+        internal readonly CardRowFlight Flight = new();
+        internal Vector3 LastLocalPos;
+        internal Quaternion LastLocalRot = Quaternion.identity;
+        internal int LastRow = -1;
+        internal int LastIndex = -1;
+        internal int LastRowCount = -1;
+        internal bool LastHadGap;
+        internal bool Initialized;
+    }
+
+    internal int RowCount => _fanRows.RowCount;
+    internal int RowIndexFor(int index) => _fanRows.RowIndexFor(index);
+    internal HandFanRows.Row RowFor(int index) => _fanRows.RowFor(index);
+    internal bool HasActiveRowFlight => _hasActiveRowFlight;
 
     // Fan-out reveal animation (Demeo fan-in: every card seeds at the MIDDLE slot's pose and
     // lerps out to its own slot — decompiled CardHandView.cs:577-580, lerp at :430-431/444-462).
@@ -139,12 +175,22 @@ internal sealed class CardFan
         // card at the centre stack, which is a different start pose for the same blend. Land it.
         FinishSwap();
         _followInit = true; // G4: snap to the palm on the first Tick, don't ease in
+        _hasSmoothedHead = false;
         _gazeBiasYaw = 0f;  // edge-read fix: start facing the head squarely; ease into any bias
         // Card presentation: open with the bow apex at the fan centre (the symmetric, neutral shape)
         // and let the gaze ease it outward — a fan that popped open already leaning would read as a
         // glitch, and the first frames are exactly when the head is still moving toward the hand.
         _gazeX = 0f;
         _layoutGazeX = float.NaN; // force the first steady frame to re-lay out (no stale gate)
+        _openClock = 0f;
+        _animFrame = -1;
+        _insertGap = -1;
+        _insertRow = -1;
+        _candidateGap = null;
+        _activeGap = null;
+        _hasActiveRowFlight = false;
+        _hasActiveSplit = false;
+        ResetMotionStates();
         IsOpen = true;
         Current = this; // expose the open fan to the net presence sender (hand-card count)
         _closeElapsed = -1f; // reopen mid-collapse: the open animation takes over from here
@@ -174,7 +220,15 @@ internal sealed class CardFan
             Current = null;
         ClearFingertipHover(); // test #9: drop any fingertip pop/split
         _insertGap = -1;       // hand reorder: drop any open gap so a reopen starts closed
+        _insertRow = -1;
+        _candidateGap = null;
+        _activeGap = null;
+        _heldCard = null;
+        _heldSlot = -1;
+        _hasActiveRowFlight = false;
+        _hasActiveSplit = false;
         _openElapsed = -1f;
+        ResetMotionStates();
         // A closed fan stops ticking, so an exchange in the air would be frozen — and its cards
         // would never be handed back. Land it here; the driver's next drain collects them.
         FinishSwap();
@@ -216,6 +270,17 @@ internal sealed class CardFan
         _rescueRot.Clear();
         _rescueScale.Clear();
         _insertGap = -1;
+        _insertRow = -1;
+        _candidateGap = null;
+        _activeGap = null;
+        _heldCard = null;
+        _heldSlot = -1;
+        _hasActiveRowFlight = false;
+        _hasActiveSplit = false;
+        _hasSmoothedHead = false;
+        ResetMotionStates();
+        _cardMotion.Clear();
+        _splitOffsets.Clear();
         _openElapsed = -1f;
         _closeElapsed = -1f;
         _overlay = null; // destroyed with _root (its parent) below
@@ -357,7 +422,7 @@ internal sealed class CardFan
         Camera? head = VRRigDriver.HeadCamera != null ? VRRigDriver.HeadCamera : Camera.main;
         Vector3 away = head != null ? pos - head.transform.position : Vector3.zero;
         rot = away.sqrMagnitude > 1e-6f
-            ? Quaternion.LookRotation(away.normalized, Vector3.up) // the fan's own baseFacing
+            ? FanReadingRotation(away, FanPitchLive())
             : _root != null ? _root.rotation
             : palm != null ? palm.rotation
             : Quaternion.identity;
@@ -680,6 +745,16 @@ internal sealed class CardFan
 
         ClearFingertipHover(); // card set/indices change — re-resolve on the next Tick scan
         _insertGap = -1;       // reorder: card set changed; the driver re-pushes the gap next frame
+        _insertRow = -1;
+        _candidateGap = null;
+        _activeGap = null;
+        if (swap || (_heldCard != null && !_heldCard.IsHeld))
+        {
+            _heldCard = null;
+            _heldSlot = -1;
+        }
+        if (swap)
+            ResetMotionStates();
         // Collapse-in-flight: the card set changed under a hide animation — finish the hide
         // instantly so a stale stack never lingers under the incoming set.
         if (!IsOpen && _closeElapsed >= 0f)
@@ -756,8 +831,18 @@ internal sealed class CardFan
     {
         if (Mode == FanMode.Picture)
             return;
-        if (_cards.Remove(card))
+        int removedIndex = _cards.IndexOf(card);
+        if (removedIndex >= 0)
         {
+            _cards.RemoveAt(removedIndex);
+            card.SetCrossRowSortBoost(false, 0);
+            _cardMotion.Remove(card);
+            _splitOffsets.Remove(card);
+            if (CardsConfig.FanRowsEnabled != null && CardsConfig.FanRowsEnabled.Value)
+            {
+                _heldCard = card;
+                _heldSlot = removedIndex;
+            }
             if (ReferenceEquals(card, _pokeHoverCard))
                 ClearFingertipHover();
             else
@@ -821,6 +906,11 @@ internal sealed class CardFan
         // A card cannot be a fan card and an outgoing card at once — if this one is mid-exit, it
         // turns around from where it is (RescueFromLeaving states the invariant).
         RescueFromLeaving(card);
+        if (ReferenceEquals(card, _heldCard))
+        {
+            _heldCard = null;
+            _heldSlot = -1;
+        }
         if (!_cards.Contains(card))
             _cards.Insert(HomeIndexFor(card), card);
         // Fan entry = gate-hand veto (general rule 2026-08-04, see SetCards / VRCard.AllowsGateHand):
@@ -890,63 +980,62 @@ internal sealed class CardFan
     {
         int n = _cards.Count;
         if (gap < 0 || gap > n)
-            gap = -1;
-        if (gap == _insertGap)
+        {
+            bool hadGap = _insertGap != -1 || _insertRow != -1 || _activeGap.HasValue;
+            _insertGap = -1;
+            _insertRow = -1;
+            _activeGap = null;
+            if (hadGap && IsOpen)
+                Relayout(instant: false);
+            return;
+        }
+
+        HandFanRows.Gap? resolved = null;
+        if (_candidateGap is HandFanRows.Gap cg && cg.Index == gap)
+        {
+            resolved = cg;
+        }
+        else if (_root != null)
+        {
+            BuildFanRows(n, out _, out _);
+            if (_fanRows.TryResolveGap(gap, CardFanLayout.ReferenceAspect, out HandFanRows.Gap found))
+                resolved = found;
+        }
+
+        int nextRow = resolved?.RowIndex ?? -1;
+        if (gap == _insertGap && nextRow == _insertRow && resolved.HasValue == _activeGap.HasValue)
             return;
         _insertGap = gap;
+        _insertRow = nextRow;
+        _activeGap = resolved;
         if (IsOpen)
             Relayout(instant: false);
     }
 
     /// <summary>
     /// Hand reorder: map a world point (the held card's position) to the nearest inter-card gap
-    /// index (0..n). Projects the point into fan-local space and counts the cards whose base
-    /// centre sits left of it. Returns -1 when the point is NOT near the fan (outside the
-    /// reorder zone) — the driver treats that as "no gap", so a release there cancels
-    /// (return-to-origin) rather than committing. Allocation-free.
+    /// index (0..n), respecting FrosthavenVR's multi-row selection, row hysteresis, full-row outer
+    /// edge rejection, lower-row vacancy guard, and prospective virtual upper row.
+    /// Returns -1 when outside reach.
     /// </summary>
     internal int NearestGap(Vector3 worldPoint)
     {
         if (!IsOpen || _root == null)
-            return -1;
-        int n = _cards.Count;
-        if (n == 0)
-            return -1;
-
-        // Same layout geometry as Relayout (base arc, no split/gap offsets), including the SAME
-        // composed depth (gaze apex + stacking clamp) so the gap the drop maps to keeps matching the
-        // cards as they are actually drawn.
-        float radius = Mathf.Max(0.02f, CardsConfig.FanEffectiveRadius.Value);
-        float maxArc = Mathf.Clamp(CardsConfig.FanArcSweepDegrees.Value, 5f, 180f);
-        float stepCap = Mathf.Clamp(CardsConfig.FanPerCardStepDegrees.Value, 1f, 60f);
-        float archFactor = CardsConfig.FanFlatCurvatureFactor.Value;
-        if (CardsConfig.FanCurveByFill.Value)
-            archFactor *= Mathf.Clamp01((float)n / Mathf.Max(1, CardsConfig.FanMaxHandForCurve.Value));
-        float step = n > 1 ? Mathf.Min(stepCap, maxArc / (n - 1)) : 0f;
-        float start = -step * (n - 1) * 0.5f;
-        ComposeDepths(n);
-
-        Vector3 local = _root.InverseTransformPoint(worldPoint);
-
-        // Reorder zone: reject points farther than one card from the nearest card centre (in the
-        // fan plane) so a release well away from the fan cancels. Generous — tune on hardware.
-        float reach = Mathf.Max(CardsConfig.CardWidth.Value, CardsConfig.CardHeight) * 1.25f;
-        int gap = 0;
-        float best = float.PositiveInfinity;
-        for (int i = 0; i < n; i++)
         {
-            float rad = (start + step * i) * Mathf.Deg2Rad;
-            float cx = Mathf.Sin(rad) * radius;
-            float cy = (Mathf.Cos(rad) - 1f) * radius * archFactor;
-            float cz = _depths[i]; // match the bowed layout so the gap maps in depth too
-            if (cx < local.x)
-                gap++;
-            float dx = cx - local.x, dy = cy - local.y, dz = cz - local.z;
-            float d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < best)
-                best = d2;
+            _candidateGap = null;
+            return -1;
         }
-        return best <= reach * reach ? gap : -1;
+        int n = _cards.Count;
+        BuildFanRows(n, out _, out _);
+        Vector3 local = _root.InverseTransformPoint(worldPoint);
+        if (!_fanRows.TryInsertion(local.x, local.y, local.z, CardFanLayout.ReferenceAspect,
+                _insertRow, out HandFanRows.Gap gap))
+        {
+            _candidateGap = null;
+            return -1;
+        }
+        _candidateGap = gap;
+        return gap.Index;
     }
 
     /// <summary>
@@ -1099,10 +1188,12 @@ internal sealed class CardFan
         // Fan-out reveal: advance the open animation and re-blend the homes every frame
         // (Relayout applies the collapsed→slot lerp while _openElapsed >= 0). dt is capped
         // so a hitch cannot teleport the cards; unscaled so a paused game still animates.
+        float udt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        _openClock = Mathf.Min(_openClock + udt, 10f);
         bool wasOpening = _openElapsed >= 0f;
         if (_openElapsed >= 0f && !CardsDriver.BurnLayoutPending)
         {
-            _openElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            _openElapsed += udt;
             Relayout(instant: true);
             if (_openElapsed >= OpenAnimTotal(_cards.Count))
             {
@@ -1164,81 +1255,116 @@ internal sealed class CardFan
         float scale = _hand.WorldScale;
         Vector3 target = palm.position + palm.up * (CardsConfig.FanPalmOffset.Value * scale);
 
+        Camera? head = VRRigDriver.HeadCamera != null ? VRRigDriver.HeadCamera : Camera.main;
+        Vector3 headPos = head != null ? head.transform.position : _smoothedHead;
         float smoothing = CardsConfig.FanFollowSmoothing.Value;
         Transform? rig = VRRigDriver.RigRoot;
+        float pitch = FanPitchLive();
         if (smoothing > 0f && rig != null)
         {
-            // G4 eased dead-zoned follow (Demeo ViewHelper, CardHandView.cs:677). Parent to the
-            // STABLE rig root (same diorama scale as the palm, so card sizes are unchanged) and
-            // ease the fan's WORLD position toward the palm — decoupling it from the palm so the
-            // dead zone can hold it perfectly still through sub-threshold hand jitter. Reparent
-            // only when the mode actually flips (worldPositionStays: no visible jump).
             if (_root.parent != rig)
             {
                 _root.SetParent(rig, worldPositionStays: true);
                 _followInit = true;
             }
 
-            if (_followInit)
+            float deadzone = Mathf.Max(0f, CardsConfig.FanFollowDeadzone.Value) * scale;
+            bool snap = _followInit;
+            if (snap)
             {
                 _followInit = false;
                 _root.position = target;
+                if (head != null)
+                {
+                    _smoothedHead = headPos;
+                    _hasSmoothedHead = true;
+                }
             }
             else
             {
+                // FrosthavenVR continuous soft position deadzones keep fanRoot and smoothedHead
+                // bit-stable under hand/head micro-tremor so facing rotation stays steady with
+                // zero rotational stick-slip lurch.
+                float blend = 1f - Mathf.Exp(-smoothing * udt);
                 Vector3 delta = target - _root.position;
-                // minDistanceToMove: below the dead zone the fan holds still; past it, ease in
-                // frame-rate-independent exponential steps at the configured rate.
-                if (delta.magnitude > CardsConfig.FanFollowDeadzone.Value * scale)
-                    _root.position += delta * (1f - Mathf.Exp(-smoothing * Time.deltaTime));
+                float dist = delta.magnitude;
+                if (dist > deadzone && dist > 1e-6f)
+                {
+                    Vector3 softTarget = target - delta * (deadzone / dist);
+                    _root.position = Vector3.Lerp(_root.position, softTarget, blend);
+                }
+                if (head != null)
+                {
+                    if (!_hasSmoothedHead)
+                    {
+                        _smoothedHead = headPos;
+                        _hasSmoothedHead = true;
+                    }
+                    else
+                    {
+                        float headDeadzone = deadzone * 1.5f;
+                        Vector3 headDelta = headPos - _smoothedHead;
+                        float headDist = headDelta.magnitude;
+                        if (headDist > headDeadzone && headDist > 1e-6f)
+                        {
+                            Vector3 softHead = headPos - headDelta * (headDeadzone / headDist);
+                            _smoothedHead = Vector3.Lerp(_smoothedHead, softHead, blend);
+                        }
+                    }
+                }
+            }
+
+            if (head == null)
+                return;
+            Vector3 away = _root.position - (_hasSmoothedHead ? _smoothedHead : headPos);
+            if (away.sqrMagnitude < 1e-6f)
+                return;
+
+            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward);
+            Quaternion wantedRot = FanReadingRotation(away, pitch, biasYaw);
+            if (snap)
+                _root.rotation = wantedRot;
+            else
+            {
+                float rotBlend = 1f - Mathf.Exp(-Mathf.Min(smoothing, 10f) * udt);
+                _root.rotation = Quaternion.Slerp(_root.rotation, wantedRot, rotBlend);
             }
         }
         else
         {
-            // Rigid (pre-Demeo, FanFollowSmoothing == 0): welded to the palm. Parent to
-            // PalmCenter and sit at the offset — exactly the previous behaviour.
-            // NOTE: this NON-default path parents the fan directly under PalmCenter, so with the
-            // bundle glove (100× armature scale on the anchors) both this offset AND the card
-            // sizes inherit that 100× — it is only correct for the procedural hand / an unscaled
-            // glove rig. The shipped default is the eased branch above (FanFollowSmoothing = 16),
-            // which parents to the rig root and uses _hand.WorldScale, so it is glove-correct.
             if (_root.parent != palm)
             {
                 _root.SetParent(palm, worldPositionStays: true);
                 _followInit = true;
             }
             _root.localPosition = new Vector3(0f, CardsConfig.FanPalmOffset.Value, 0f);
+            if (head == null)
+                return;
+            _smoothedHead = headPos;
+            _hasSmoothedHead = true;
+            Vector3 away = _root.position - headPos;
+            if (away.sqrMagnitude < 1e-6f)
+                return;
+            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward);
+            _root.rotation = FanReadingRotation(away, pitch, biasYaw);
         }
 
-        Camera? head = VRRigDriver.HeadCamera != null ? VRRigDriver.HeadCamera : Camera.main;
-        if (head == null)
-            return;
-        Vector3 headPos = head.transform.position;
-        Vector3 away = _root.position - headPos;
-        if (away.sqrMagnitude < 1e-6f)
-            return;
-        // Cards' +Z points away from the viewer (uGUI reads from -Z). Base billboard: the whole
-        // fan faces the head POSITION, pivoted on the fan center (the palm).
-        Quaternion baseFacing = Quaternion.LookRotation(away.normalized, Vector3.up);
-
-        // Gaze-responsive facing (edge-read): OPT-IN and OFF by default — the user prefers the
-        // steady billboard plus the depth curvature (see RestBowDepth / Relayout, driven by
-        // [Cards] FanSideDepthCurve — there is no "SideDepth" member) as the primary
-        // shape response. When [Cards] FanGazeBias is ON, UpdateGazeBias returns an eased extra
-        // YAW (deg, about world up) that turns the fan partway toward the head's GAZE so the
-        // looked-at end tips TOWARD the viewer; a WIDE deadzone + side-hysteresis stop it
-        // dithering as the head shakes across the fan center (the reported indecisiveness).
-        float biasYaw = 0f;
-        if (CardsConfig.FanGazeBias.Value)
-            biasYaw = UpdateGazeBias(away, head.transform.forward);
-        else if (_gazeBiasYaw != 0f || _gazeSide != 0)
+        // Advance active multi-row choreography (cross-row flights, smoothed row-local hover
+        // splits, close-range upper-row reading-pitch ramp, and post-drop held-slot release).
+        if (!wasOpening && !swapping && !CardsDriver.BurnLayoutPending)
         {
-            _gazeBiasYaw = 0f; // disabled mid-bias: drop any residual so re-enabling eases from center
-            _gazeSide = 0;
+            bool heldReleased = _heldCard != null && !_heldCard.IsHeld;
+            if (heldReleased)
+            {
+                _heldCard = null;
+                _heldSlot = -1;
+            }
+            bool readingPitchRamping = _fanRows.RowCount > 1
+                && _openClock <= _fanRows.SettledOpenSeconds(
+                    CardsConfig.FanOpenDuration.Value, CardsConfig.FanOpenStagger.Value) + 0.16f;
+            if (heldReleased || _hasActiveRowFlight || _hasActiveSplit || readingPitchRamping)
+                Relayout(instant: false);
         }
-        _root.rotation = biasYaw != 0f
-            ? Quaternion.AngleAxis(biasYaw, Vector3.up) * baseFacing
-            : baseFacing;
 
         // Card presentation (edge-read fix): track where the gaze crosses the fan plane and re-lay the
         // fan out when it — or the head's distance to the hand — has moved enough to matter. LAST in
@@ -1246,6 +1372,34 @@ internal sealed class CardFan
         // billboard and the presentation) and so any relayout above (reveal / live tuning) has already
         // run and cannot stomp it.
         UpdateCardPresentation(head);
+    }
+
+    internal static float FanPitchLive()
+        => CardsConfig.FanPitchDegrees != null ? CardsConfig.FanPitchDegrees.Value : Defaults.FanPitchDegrees;
+
+    /// <summary>
+    /// Shared reading-plane rotation for the palm hand fan, arrival seat, empty-hand hint and
+    /// multiplayer mirror (<c>Net.RemoteHandFan</c>). Positive <paramref name="pitchDegrees"/>
+    /// leans the top edge of the cards closer to the viewer around the fan's local horizontal axis.
+    /// </summary>
+    internal static Quaternion FanReadingRotation(Vector3 away, float pitchDegrees, float biasYaw = 0f)
+    {
+        Quaternion facing = Quaternion.LookRotation(away.normalized, Vector3.up);
+        if (biasYaw != 0f)
+            facing = Quaternion.AngleAxis(biasYaw, Vector3.up) * facing;
+        return pitchDegrees != 0f ? facing * Quaternion.Euler(-pitchDegrees, 0f, 0f) : facing;
+    }
+
+    private float ResolveGazeBiasYaw(Vector3 away, Vector3 headForward)
+    {
+        if (CardsConfig.FanGazeBias.Value)
+            return UpdateGazeBias(away, headForward);
+        if (_gazeBiasYaw != 0f || _gazeSide != 0)
+        {
+            _gazeBiasYaw = 0f;
+            _gazeSide = 0;
+        }
+        return 0f;
     }
 
     // ------------------------------------------------------------------ gaze-facing bias --
@@ -1809,14 +1963,14 @@ internal sealed class CardFan
         s += CardsConfig.FanCurveMinCards.Value * 6.1f;
         s += CardsConfig.FanFaceViewer.Value * 401.3f;      // per-card toe-in gain (steady shape)
         s += CardsConfig.FanGazeApexFollow.Value * 503.9f;  // bow-apex gaze follow (steady shape)
+        s += FanPitchLive() * 601.7f;
+        s += (CardsConfig.FanRowsEnabled != null && CardsConfig.FanRowsEnabled.Value ? 709.3f : 0f);
+        s += (CardsConfig.FanCardsPerRow != null ? CardsConfig.FanCardsPerRow.Value : Defaults.FanCardsPerRow) * 811.1f;
+        s += (CardsConfig.FanRowGap != null ? CardsConfig.FanRowGap.Value : Defaults.FanRowGap) * 907.9f;
+        s += (CardsConfig.FanRowSpread != null ? CardsConfig.FanRowSpread.Value : Defaults.FanRowSpread) * 1009.3f;
         return s;
     }
 
-    /// <summary>
-    /// The head (HMD) position in FAN-LOCAL space — the toe-in target and the frame the gaze is
-    /// measured in. False when there is no camera yet (early frames / flat-screen), in which case the
-    /// layout simply keeps the plain billboard orientation, exactly as before this feature existed.
-    /// </summary>
     private bool TryGetHeadLocal(out Vector3 headLocal)
     {
         headLocal = default;
@@ -1825,7 +1979,10 @@ internal sealed class CardFan
         Camera? head = VRRigDriver.HeadCamera != null ? VRRigDriver.HeadCamera : Camera.main;
         if (head == null)
             return false;
-        headLocal = _root.InverseTransformPoint(head.transform.position);
+        Vector3 worldHead = _hasSmoothedHead && CardsConfig.FanFollowSmoothing.Value > 0f
+            ? _smoothedHead
+            : head.transform.position;
+        headLocal = _root.InverseTransformPoint(worldHead);
         return true;
     }
 
@@ -1932,6 +2089,63 @@ internal sealed class CardFan
             Relayout(instant: false);
     }
 
+    private int ResolveHeldSlot()
+    {
+        if (_heldCard == null)
+            return -1;
+        if (_heldCard.IsHeld && !_cards.Contains(_heldCard))
+            return _heldSlot;
+        _heldCard = null;
+        _heldSlot = -1;
+        return -1;
+    }
+
+    private void ResetMotionStates()
+    {
+        foreach (KeyValuePair<VRCard, CardMotionState> kv in _cardMotion)
+        {
+            kv.Value.Flight.Clear();
+            kv.Value.Initialized = false;
+            kv.Value.LastRow = -1;
+            kv.Value.LastIndex = -1;
+            kv.Value.LastRowCount = -1;
+            kv.Value.LastHadGap = false;
+            if (kv.Key != null)
+                kv.Key.SetCrossRowSortBoost(false, 0);
+        }
+        _splitOffsets.Clear();
+    }
+
+    private void BuildFanRows(int n, out float eyeZ, out float eyeY)
+    {
+        bool haveHead = TryGetHeadLocal(out Vector3 headLocal);
+        eyeZ = haveHead ? headLocal.z : -0.45f;
+        eyeY = haveHead ? headLocal.y : 0f;
+
+        float w = CardsConfig.CardWidth.Value;
+        float aspect = CardFanLayout.ReferenceAspect;
+        HandFanRows.Options opts = CardsConfig.FanRowOptions();
+        int heldSlot = opts.CardsPerRow > 0 ? ResolveHeldSlot() : -1;
+        _fanRows.Begin(n, w, aspect, opts, heldSlot);
+
+        bool applyGazeRelief = opts.Bow != 0f && CardsConfig.FanGazeApexFollow.Value > 0f;
+        for (int i = 0; i < n; i++)
+        {
+            if (applyGazeRelief)
+            {
+                HandFanRows.Row row = _fanRows.RowFor(i);
+                int posInRow = i - row.First;
+                float rowApex = GazeApexIndex(row.Count);
+                _fanRows.Add(aspect, BowDepth(posInRow, row.Count, rowApex));
+            }
+            else
+            {
+                _fanRows.Add(aspect);
+            }
+        }
+        _fanRows.FinishRows();
+    }
+
     private void Relayout(bool instant)
     {
         if (CardsDriver.BurnLayoutPending) return;
@@ -1941,181 +2155,270 @@ internal sealed class CardFan
 
         int n = _cards.Count;
         if (n == 0)
-            return;
-
-        // Item 8: widen + round geometry, now from the GLOBAL Fan config (live-tunable). Clamp
-        // defensively even though the ConfigEntries carry AcceptableValueRange (a hand-edited cfg
-        // could still hold an out-of-range value).
-        float radius = Mathf.Max(0.02f, CardsConfig.FanEffectiveRadius.Value);
-        float maxArc = Mathf.Clamp(CardsConfig.FanArcSweepDegrees.Value, 5f, 180f);
-        float stepCap = Mathf.Clamp(CardsConfig.FanPerCardStepDegrees.Value, 1f, 60f);
-        float w = CardsConfig.CardWidth.Value;
-        // Separated but still overlapping: per-card step holds at the step cap for small hands
-        // (easy per-card targeting) and shrinks only once the hand is full enough that the whole
-        // sweep would exceed the arc cap.
-        float step = n > 1 ? Mathf.Min(stepCap, maxArc / (n - 1)) : 0f;
-        float start = -step * (n - 1) * 0.5f;
-
-        // G1 curvature-by-fill (Demeo CardHandView.cs:814): both the vertical arch and the
-        // per-card Z-tilt are multiplied by how full the hand is, so a few cards read nearly
-        // flat/untilted and a full hand arches and tilts. FanFlatCurvatureFactor/FanTiltFactor
-        // are the fill=1 targets (== the pre-Demeo constants 0.55/0.85). With FanCurveByFill
-        // OFF we drop the fill term entirely and use those constants at every hand size, so the
-        // legacy look is preserved exactly.
-        float archFactor = CardsConfig.FanFlatCurvatureFactor.Value;
-        float tiltFactor = CardsConfig.FanTiltFactor.Value;
-        if (CardsConfig.FanCurveByFill.Value)
         {
-            float fill = Mathf.Clamp01((float)n / Mathf.Max(1, CardsConfig.FanMaxHandForCurve.Value));
-            archFactor *= fill;
-            tiltFactor *= fill;
+            _hasActiveRowFlight = false;
+            _hasActiveSplit = false;
+            if (_insertGap == 0)
+            {
+                BuildFanRows(0, out _, out _);
+                if (_fanRows.TryResolveGap(0, CardFanLayout.ReferenceAspect, out HandFanRows.Gap emptyGap))
+                {
+                    EnsureOverlay();
+                    SeatInsertionOverlay(_overlay!.transform, emptyGap.Cue);
+                    if (!_overlay.activeSelf)
+                        _overlay.SetActive(true);
+                    return;
+                }
+            }
+            if (_overlay != null && _overlay.activeSelf)
+                _overlay.SetActive(false);
+            return;
         }
 
-        // G2 whole-fan split (Demeo CardHandView.cs:451-464): when a card is hovered the
-        // others slide sideways to open a gap around it. Clamp defends against a stale index
-        // left over after a card was plucked out of the fan before the driver clears it.
-        // The driver's laser/grabber hover (_hoveredIndex) wins; a fingertip poke-hover
-        // (_pokeHoveredIndex, test #9) fills in when the driver isn't driving one.
+        float w = CardsConfig.CardWidth.Value;
+        bool haveHead = TryGetHeadLocal(out Vector3 headLocal);
+        BuildFanRows(n, out float eyeZ, out float eyeY);
+
+        // G2 row-local hover split: driver laser/grabber hover wins; fingertip poke fills in.
         int source = _hoveredIndex >= 0 ? _hoveredIndex : _pokeHoveredIndex;
         int hovered = source >= 0 && source < n ? source : -1;
 
-        // Exposed strip of each card = chord between neighboring card centers. The
-        // right neighbor draws IN FRONT (more negative z), covering this card's right
-        // side — so each card's grab collider shrinks to its visible LEFT strip and
-        // neighboring colliders no longer overlap (constant-haptic-buzz fix).
-        float chord = n > 1 ? 2f * radius * Mathf.Sin(step * 0.5f * Mathf.Deg2Rad) : w;
-        float strip = Mathf.Clamp(chord, w * 0.25f, w);
-
-        // Fan-out reveal (Demeo fan-in, CardHandView.cs:577-580): the collapsed pose is the
-        // MIDDLE slot's base arc pose — every card seeds there and flies out to its own slot.
-        int mid = n / 2;
-        float midAngle = start + step * mid;
-        float midRad = midAngle * Mathf.Deg2Rad;
-        var collapsedRot = Quaternion.Euler(0f, 0f, -midAngle * tiltFactor);
-        var collapsedXY = new Vector2(Mathf.Sin(midRad) * radius,
-                                      (Mathf.Cos(midRad) - 1f) * radius * archFactor);
         bool opening = _openElapsed >= 0f;
-
-        // Character EXCHANGE, arriving half (see the exchange region). The TARGET of every incoming
-        // card is its real arc home, which is what this method computes — so the blend lives here
-        // rather than in a second layout path that could drift from it. Mutually exclusive with the
-        // reveal (BeginSwapOut drops _openElapsed), so at most one of the two blends ever applies.
         bool swapping = _swapElapsed >= 0f;
         float swapArc = swapping ? Mathf.Max(0f, CardsConfig.FanSwapArc.Value) : 0f;
         float swapBack = swapping ? SwapOvershoot : 0f;
 
-        // Card presentation (see the region above): compose the per-card depth around the
-        // gaze-following bow apex, and resolve the head in fan-local space for the per-card toe-in.
-        // Both are recorded as the gate baseline so UpdateCardPresentation only re-lays out when the
-        // player has actually moved enough to matter.
-        float apex = ComposeDepths(n);
-        float face = Mathf.Clamp01(CardsConfig.FanFaceViewer.Value);
-        bool haveHead = TryGetHeadLocal(out Vector3 headLocal);
-        bool toeIn = face > 0f && haveHead;
+        // Resolve active insertion gap on the current row geometry and open ONLY that row.
+        HandFanRows.Gap? activeGap = null;
+        if (_insertGap >= 0 && !opening && !swapping)
+        {
+            if (_activeGap is HandFanRows.Gap ag && ag.Index == _insertGap)
+            {
+                if (_fanRows.TryResolveGap(_insertGap, CardFanLayout.ReferenceAspect, out HandFanRows.Gap refreshed))
+                {
+                    // Prefer the row chosen by TryInsertion when it still owns this index.
+                    if (ag.RowIndex < _fanRows.RowCount)
+                    {
+                        HandFanRows.Row r = _fanRows.RowAt(ag.RowIndex);
+                        if (_insertGap >= r.First && _insertGap <= r.End)
+                            activeGap = ag;
+                        else
+                            activeGap = refreshed;
+                    }
+                    else
+                    {
+                        activeGap = ag;
+                    }
+                }
+                else
+                {
+                    activeGap = ag;
+                }
+            }
+            else if (_fanRows.TryResolveGap(_insertGap, CardFanLayout.ReferenceAspect, out HandFanRows.Gap resolved))
+            {
+                activeGap = resolved;
+            }
+        }
+        if (activeGap is HandFanRows.Gap openGap)
+        {
+            _activeGap = openGap;
+            _insertRow = openGap.RowIndex;
+            _fanRows.OpenGap(openGap, eyeZ, CardsConfig.FanSplitFalloff.Value);
+        }
+
+        float face = haveHead ? Mathf.Clamp01(CardsConfig.FanFaceViewer.Value) : 0f;
+        float revealElapsed = opening ? _openElapsed : _openClock;
+        _fanRows.PlacePlanes(
+            _fanPlanes, eyeZ, face,
+            closing: false, collapse: 0f,
+            elapsed: revealElapsed,
+            revealDuration: CardsConfig.FanOpenDuration.Value,
+            stagger: CardsConfig.FanOpenStagger.Value,
+            gap: activeGap,
+            eyeY: eyeY);
+
         _layoutGazeX = _gazeX;
         if (haveHead)
-            _layoutHeadLocal = headLocal; // gate baseline, kept fresh even with the toe-in dialled out
-        float maxToeDeg = 0f; // diagnostic: the largest per-card toe-in actually applied
+            _layoutHeadLocal = headLocal;
+
+        bool newAnimFrame = _animFrame != Time.frameCount;
+        float animDt = newAnimFrame ? Mathf.Min(Time.unscaledDeltaTime, 0.05f) : 0f;
+        _animFrame = Time.frameCount;
+        float splitBlend = newAnimFrame ? (animDt > 0f ? CardFanLayout.SettleFactor(animDt) : 1f) : 0f;
+        bool fanSettled = !opening && !swapping
+            && _openClock >= _fanRows.SettledOpenSeconds(
+                CardsConfig.FanOpenDuration.Value, CardsConfig.FanOpenStagger.Value);
+
+        float maxToeDeg = 0f;
+        bool anyFlight = false;
+        bool anySplit = false;
+        float apex = GazeApexIndex(n);
 
         for (int i = 0; i < n; i++)
         {
             VRCard card = _cards[i];
-            // IsArriving: a card flying INTO the hand owns its own transform for the flight (the
-            // held-card rule, applied to an animation) — see the inbound-flight-seat region. It
-            // joins the arc on the relayout that follows its landing.
             if (card == null || card.IsHeld || IsArriving(card))
                 continue;
             if (!card.gameObject.activeSelf)
                 card.gameObject.SetActive(true);
 
-            float angle = start + step * i;
-            float rad = angle * Mathf.Deg2Rad;
-            // Arc bends around a pivot below the fan root; z-stagger keeps the draw order stable
-            // (later cards nearer the viewer = -Z) and the composed depth bows the hand back into
-            // depth (+Z, away from the viewer) around the gaze apex, so a full hand curves like a
-            // real held fan AND the card being looked at is the one at the front of that curve.
-            var rot = Quaternion.Euler(0f, 0f, -angle * tiltFactor);
-            var pos = new Vector3(Mathf.Sin(rad) * radius,
-                                  (Mathf.Cos(rad) - 1f) * radius * archFactor,
-                                  _depths[i]);
+            int rowIndex = _fanRows.RowIndexFor(i);
+            HandFanRows.Row row = _fanRows.RowAt(rowIndex);
+            var (plane, roll) = _fanPlanes[i];
 
-            // Slide non-hovered cards along their OWN local right (rot * X, in fan space) to
-            // open the split gap around the hovered card. The hovered card is the pivot and
-            // does not move (its pop is VRCard's job — see SetHovered).
-            if (hovered >= 0 && i != hovered)
-                pos += rot * new Vector3(SplitOffset(i - hovered), 0f, 0f);
+            Quaternion toe = Quaternion.FromToRotation(Vector3.forward, new Vector3(plane.SlopeX, plane.SlopeY, 1f));
+            if (plane.ReadingPitch != 0f)
+                toe = Quaternion.AngleAxis(plane.ReadingPitch, Vector3.right) * toe;
+            Quaternion targetRot = toe * Quaternion.Euler(0f, 0f, roll);
+            Vector3 targetPos = new Vector3(plane.X, plane.Y, plane.Z);
 
-            // Hand reorder: when an insertion gap is open, shift the cards on each side apart to
-            // make room for the incoming card + its overlay (independent of the hover split;
-            // while a card is HELD the hover source is inactive so these never fight).
-            if (_insertGap >= 0)
-                pos += rot * new Vector3(GapOffset(i, _insertGap), 0f, 0f);
-
-            // Per-card TOE-IN: aim THIS card's normal at the head instead of inheriting the fan
-            // root's single billboard normal. Applied AFTER the split/gap offsets so the aim uses
-            // the card's final centre, and PRE-multiplied onto the roll so the roll (the fan's
-            // signature shape) is preserved exactly — FromToRotation is the minimal arc from the
-            // card's forward to the head, so it adds no twist of its own and cannot drift.
-            if (toeIn)
+            if (face > 0f)
             {
-                Vector3 toCard = pos - headLocal;
-                if (toCard.sqrMagnitude > 1e-6f)
-                {
-                    Vector3 dir = toCard.normalized;
-                    var aim = Quaternion.FromToRotation(Vector3.forward, dir);
-                    if (face < 1f)
-                        aim = Quaternion.Slerp(Quaternion.identity, aim, face);
-                    rot = aim * rot;
-                    float deg = Vector3.Angle(Vector3.forward, dir) * face;
-                    if (deg > maxToeDeg)
-                        maxToeDeg = deg;
-                }
+                float deg = Vector3.Angle(Vector3.forward, new Vector3(plane.SlopeX, plane.SlopeY, 1f).normalized);
+                if (deg > maxToeDeg)
+                    maxToeDeg = deg;
             }
 
-            // Fan-out reveal blend: fly each card from the collapsed center pose to its slot
-            // with an ease-out and a tiny outward stagger. instant is forced so VRCard tracks
-            // the blend exactly (its own home-lerp would double-smooth the motion). Each card
-            // keeps its OWN z-stagger while collapsed so the draw order never flickers.
-            if (opening)
+            // Row-local smoothed hover split (FrosthavenVR CardHoverFeedback): never bleeds across
+            // row boundaries and glides smoothly on unscaled time.
+            float targetSplit = !opening && !swapping && hovered >= 0 && i != hovered && _fanRows.SharesRow(i, hovered)
+                ? SplitOffset(i - hovered)
+                : 0f;
+            _splitOffsets.TryGetValue(card, out float prevSplit);
+            float curSplit = instant || opening || swapping
+                ? targetSplit
+                : prevSplit + (targetSplit - prevSplit) * splitBlend;
+            if (Mathf.Abs(curSplit - targetSplit) > 1e-5f)
             {
-                float e = OpenProgress(i, mid);
-                var collapsed = new Vector3(collapsedXY.x, collapsedXY.y, -ZStagger * i);
-                pos = Vector3.Lerp(collapsed, pos, e);
-                rot = Quaternion.Slerp(collapsedRot, rot, e);
+                _splitOffsets[card] = curSplit;
+                anySplit = true;
             }
+            else
+            {
+                curSplit = targetSplit;
+                if (Mathf.Abs(curSplit) > 1e-5f)
+                    _splitOffsets[card] = curSplit;
+                else
+                    _splitOffsets.Remove(card);
+            }
+            if (curSplit != 0f)
+                targetPos += targetRot * new Vector3(curSplit, 0f, 0f);
 
-            // Exchange, arriving half: fly in from the deal point off the arc's LOW end (or, for a
-            // card that turned around mid-exit, from wherever it actually is), bowing TOWARD the
-            // viewer at mid-flight — the opposite of the leaving half's duck, so the two hands
-            // cross in depth — and settling with the back-ease overshoot.
             float scale = 1f;
             if (swapping)
             {
                 float t = InProgress(i);
                 float e = EaseOutBack(t, swapBack);
                 SwapEnterSeed(card, out Vector3 seedPos, out Quaternion seedRot, out float seedScale);
-                pos = Vector3.LerpUnclamped(seedPos, pos, e);
-                pos.z -= swapArc * Mathf.Sin(t * Mathf.PI);
-                rot = Quaternion.Slerp(seedRot, rot, Mathf.Clamp01(e));
+                targetPos = Vector3.LerpUnclamped(seedPos, targetPos, e);
+                targetPos.z -= swapArc * Mathf.Sin(t * Mathf.PI);
+                targetRot = Quaternion.Slerp(seedRot, targetRot, Mathf.Clamp01(e));
                 scale = Mathf.LerpUnclamped(seedScale, 1f, e);
             }
 
-            card.SetHome(_root, pos, rot, scale, instant || opening || swapping);
+            if (!_cardMotion.TryGetValue(card, out CardMotionState state))
+            {
+                state = new CardMotionState();
+                _cardMotion[card] = state;
+            }
 
-            if (i == n - 1)
-                card.SetColliderRegion(w, 0f); // fully exposed — full width, exact-fit depth (no viewer-side apron)
+            bool inReturnGlide = card.IsReleaseGliding;
+            if (opening || swapping || inReturnGlide)
+            {
+                state.Flight.Clear();
+                card.SetCrossRowSortBoost(false, 0);
+                card.SetHome(_root, targetPos, targetRot, scale, instant || opening || swapping);
+                if (inReturnGlide)
+                {
+                    state.LastLocalPos = _root.InverseTransformPoint(card.transform.position);
+                    state.LastLocalRot = Quaternion.Inverse(_root.rotation) * card.transform.rotation;
+                }
+                else
+                {
+                    state.LastLocalPos = targetPos;
+                    state.LastLocalRot = targetRot;
+                }
+            }
             else
-                card.SetColliderRegion(strip, -(w - strip) * 0.5f);
+            {
+                if (fanSettled && state.Initialized && state.LastRow >= 0)
+                {
+                    if (rowIndex != state.LastRow)
+                    {
+                        state.Flight.Begin(
+                            state.LastLocalPos.x, state.LastLocalPos.y, state.LastLocalPos.z,
+                            state.LastLocalRot.x, state.LastLocalRot.y, state.LastLocalRot.z, state.LastLocalRot.w,
+                            crossRow: true);
+                    }
+                    else if (!activeGap.HasValue && !state.Flight.Active
+                        && (state.LastIndex >= 0 && state.LastIndex != i
+                            || state.LastRowCount >= 0 && state.LastRowCount != row.Count
+                            || state.LastHadGap))
+                    {
+                        state.Flight.Begin(
+                            state.LastLocalPos.x, state.LastLocalPos.y, state.LastLocalPos.z,
+                            state.LastLocalRot.x, state.LastLocalRot.y, state.LastLocalRot.z, state.LastLocalRot.w,
+                            crossRow: false);
+                    }
+                }
+
+                if (state.Flight.Active)
+                {
+                    bool crossRow = state.Flight.CrossRow;
+                    float s = newAnimFrame ? state.Flight.Tick(animDt, out float arcZ) : TickFlightPreview(state.Flight, out arcZ);
+                    var startPos = new Vector3(state.Flight.StartX, state.Flight.StartY, state.Flight.StartZ);
+                    var startRot = new Quaternion(state.Flight.RotX, state.Flight.RotY, state.Flight.RotZ, state.Flight.RotW);
+                    Vector3 curPos = Vector3.Lerp(startPos, targetPos, s);
+                    curPos.z += arcZ;
+                    Quaternion curRot = Quaternion.Slerp(startRot, targetRot, s);
+                    card.SetCrossRowSortBoost(crossRow, n + 10 + i);
+                    card.SetHome(_root, curPos, curRot, 1f, instant: true);
+                    state.LastLocalPos = curPos;
+                    state.LastLocalRot = curRot;
+                    if (state.Flight.Active)
+                        anyFlight = true;
+                    else
+                        card.SetCrossRowSortBoost(false, 0);
+                }
+                else
+                {
+                    card.SetCrossRowSortBoost(false, 0);
+                    card.SetHome(_root, targetPos, targetRot, 1f, instant);
+                    state.LastLocalPos = targetPos;
+                    state.LastLocalRot = targetRot;
+                }
+            }
+
+            state.LastRow = rowIndex;
+            state.LastIndex = i;
+            state.LastRowCount = row.Count;
+            state.LastHadGap = activeGap is HandFanRows.Gap g && g.RowIndex == rowIndex;
+            state.Initialized = true;
+
+            if (i == row.End - 1)
+            {
+                card.SetColliderRegion(w, 0f);
+            }
+            else
+            {
+                float rowChord = row.Count > 1
+                    ? 2f * _fanRows.StripRadius(row) * Mathf.Sin(row.Step * 0.5f * Mathf.Deg2Rad)
+                    : w;
+                float rowStrip = Mathf.Clamp(rowChord, w * 0.25f, w);
+                card.SetColliderRegion(rowStrip, -(w - rowStrip) * 0.5f);
+            }
         }
 
-        // Hand reorder: place + show the board-slot-style glow at the open gap, or hide it. The
-        // gap slot sits at the arc angle midway between cards gap-1 and gap (extending past the
-        // ends for gap==0/gap==n), proud of the neighbour so it reads over the fan.
-        if (_insertGap >= 0)
+        _hasActiveRowFlight = anyFlight;
+        _hasActiveSplit = anySplit;
+        PruneMotionStates();
+
+        // Hand reorder: seat FrosthavenVR's rounded-rect SDF outline overlay at the active gap.
+        if (activeGap is HandFanRows.Gap gapCue)
         {
             EnsureOverlay();
-            SizeInsertionOverlay(_overlay!.transform, CardsConfig.CardWidth.Value, CardsConfig.CardHeight);
-            PositionInsertionOverlay(_overlay.transform, _insertGap, start, step, radius, archFactor, tiltFactor);
+            SeatInsertionOverlay(_overlay!.transform, gapCue.Cue);
             if (!_overlay.activeSelf)
                 _overlay.SetActive(true);
         }
@@ -2124,26 +2427,6 @@ internal sealed class CardFan
             _overlay.SetActive(false);
         }
 
-        // Throttled fan-presentation diagnostic. Keeps the historic "Fan depth-curve:" prefix (existing
-        // greps/log tooling). Round 2 makes it a SWEEP RECORDER: the throttle drops from 2 s to 0.25 s
-        // while the apex is actually moving, so one head turn leaves a readable series of lines and the
-        // response can be checked for continuity/monotonicity straight off the log — an idle fan still
-        // costs one line every 2 s. Read a sweep as (gazeYaw -> apex -> bow0):
-        //   gazeYaw  head yaw off "straight at the fan centre", fan-local degrees (the INPUT).
-        //   gazeX    where that gaze crosses the fan plane / the arc's own half-width (the saturation
-        //            bound) — |gazeX| == edge means the gaze has reached the end card.
-        //   apex     the fractional card index the relief is centred on (the eased state).
-        //   bow0     card 0's ACTUAL recession, and rest0 the resting bow it is relieved from: bow0
-        //            must stay in [0, rest0] at every sample (the "can never get worse" invariant) and
-        //            must move monotonically with gazeYaw — any reversal or step between consecutive
-        //            lines is the bug this round fixed coming back.
-        //   z=[..]   near/far composed depth spread AFTER the stacking clamp.
-        // Grep: "Fan depth-curve:".
-        // [Optimize] QuietDiagnostics: this is the one mod diagnostic whose cadence is TIED TO
-        // HEAD MOTION — it deliberately speeds up to 4 Hz while the gaze apex sweeps, i.e. it emits
-        // most during exactly the manoeuvre the player reports as juddery. 4 lines/s is still far
-        // too little to cost frames (measured: the whole mod averaged ~3 lines/s on hardware), so it
-        // stays on by default; this switch exists so a performance capture can rule it out entirely.
         float logNow = Time.unscaledTime;
         bool sweeping = Mathf.Abs(apex - _loggedApex) > 0.1f;
         if (!Core.PerfConfig.Quiet && logNow - _curveLogTime > (sweeping ? 0.25f : 2f))
@@ -2151,15 +2434,16 @@ internal sealed class CardFan
             _curveLogTime = logNow;
             _loggedApex = apex;
             float nearMm = float.PositiveInfinity, farMm = float.NegativeInfinity;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < _fanPlanes.Count; i++)
             {
-                float mm = _depths[i] * 1000f;
+                float mm = _fanPlanes[i].Plane.Z * 1000f;
                 if (mm < nearMm) nearMm = mm;
                 if (mm > farMm) farMm = mm;
             }
             float mid2 = (n - 1) * 0.5f;
             Core.VRLog.Info("Cards",
-                $"Fan depth-curve: n={n} gazeYaw={_gazeYawDeg:F1}deg " +
+                $"Fan depth-curve: n={n} rows={_fanRows.RowCount} pitch={FanPitchLive():F1}deg " +
+                $"gazeYaw={_gazeYawDeg:F1}deg " +
                 $"gazeX={_gazeX * 1000f:F0}/{_gazeEdgeX * 1000f:F0}mm " +
                 $"apex={apex:F2}/{n - 1}{(Mathf.Abs(apex - mid2) < 0.05f ? " (mid)" : "")} " +
                 $"bow0={BowDepth(0, n, apex) * 1000f:F1}/{RestBowDepth(0, n) * 1000f:F1}mm " +
@@ -2169,9 +2453,30 @@ internal sealed class CardFan
         }
     }
 
-    /// <summary>Lazily build the gap glow overlay (gold, card-shaped) via the SHARED
-    /// <see cref="CardGlow"/> recipe so it looks IDENTICAL to the board slot overlay. Created
-    /// inactive as a child of the fan root; <see cref="Relayout"/> poses + toggles it.</summary>
+    private static float TickFlightPreview(CardRowFlight flight, out float arcZ)
+    {
+        float s = CardFanLayout.SmoothStep(flight.Progress);
+        arcZ = flight.CrossRow ? -CardRowFlight.CrossRowArcDepth * Mathf.Sin(Mathf.PI * s) : 0f;
+        return s;
+    }
+
+    private void PruneMotionStates()
+    {
+        if (_cardMotion.Count <= _cards.Count + 4)
+            return;
+        _motionPrune.Clear();
+        foreach (VRCard c in _cardMotion.Keys)
+            if (c == null || !_cards.Contains(c))
+                _motionPrune.Add(c!);
+        for (int i = 0; i < _motionPrune.Count; i++)
+        {
+            _cardMotion.Remove(_motionPrune[i]);
+            _splitOffsets.Remove(_motionPrune[i]);
+        }
+    }
+
+    /// <summary>Lazily build FrosthavenVR's rounded-rect SDF insertion outline overlay (gold,
+    /// additive, panel-ladder ranked). Created inactive as a child of the fan root.</summary>
     private void EnsureOverlay()
     {
         if (_overlay != null || _root == null)
@@ -2181,16 +2486,25 @@ internal sealed class CardFan
 
     internal static GameObject CreateInsertionOverlay(Transform parent, float width, float height)
     {
-        GameObject overlay = CardGlow.CreateGlowQuad("FanInsertHighlight", parent,
-            new Vector3(width * 1.24f, height * 1.24f, 1f), Vector3.zero,
-            new Color(1f, 0.85f, 0.3f, 0.95f));
+        GameObject overlay = CardGlow.CreateInsertionOutline("FanInsertHighlight", parent,
+            new Vector3(width * CardFanLayout.InsertionGlowScale, height * CardFanLayout.InsertionGlowScale, 1f),
+            Vector3.zero);
         Core.VRLayers.Apply(overlay);
         CardGlow.RankWithPanels(overlay);
         return overlay;
     }
 
+    internal static void SeatInsertionOverlay(Transform overlay, CardFanLayout.FanSeat seat)
+    {
+        overlay.localPosition = new Vector3(seat.X, seat.Y, seat.Z);
+        overlay.localRotation = Quaternion.Euler(0f, 0f, seat.Roll);
+        overlay.localScale = new Vector3(seat.Width, seat.Height, 1f);
+    }
+
     internal static void SizeInsertionOverlay(Transform overlay, float width, float height)
-        => overlay.localScale = new Vector3(width * 1.24f, height * 1.24f, 1f);
+        => overlay.localScale = new Vector3(
+            width * CardFanLayout.InsertionGlowScale,
+            height * CardFanLayout.InsertionGlowScale, 1f);
 
     internal static void PositionInsertionOverlay(Transform overlay, int gap, float start,
         float step, float radius, float arch, float tilt)
@@ -2238,8 +2552,11 @@ internal sealed class CardFan
     /// <summary>Total reveal-animation length for <paramref name="n"/> cards (base duration + the last card's stagger delay).</summary>
     private static float OpenAnimTotal(int n)
     {
-        int mid = n / 2;
-        int far = Mathf.Max(mid, n - 1 - mid);
+        int span = CardsConfig.FanRowsEnabled != null && CardsConfig.FanRowsEnabled.Value
+            ? Mathf.Min(n, Mathf.Clamp(CardsConfig.FanCardsPerRow != null ? CardsConfig.FanCardsPerRow.Value : Defaults.FanCardsPerRow, 2, 20))
+            : n;
+        int mid = span / 2;
+        int far = Mathf.Max(mid, span - 1 - mid);
         return Mathf.Max(0.01f, CardsConfig.FanOpenDuration.Value)
                + far * Mathf.Max(0f, CardsConfig.FanOpenStagger.Value);
     }
@@ -2260,50 +2577,24 @@ internal sealed class CardFan
         int n = _cards.Count;
         if (n > 0 && _root != null)
         {
-            // Same base geometry as Relayout (no split/gap — the hover sources are inactive
-            // once closed) — see Relayout for the term-by-term derivation.
-            float radius = Mathf.Max(0.02f, CardsConfig.FanEffectiveRadius.Value);
-            float maxArc = Mathf.Clamp(CardsConfig.FanArcSweepDegrees.Value, 5f, 180f);
-            float stepCap = Mathf.Clamp(CardsConfig.FanPerCardStepDegrees.Value, 1f, 60f);
-            float archFactor = CardsConfig.FanFlatCurvatureFactor.Value;
-            float tiltFactor = CardsConfig.FanTiltFactor.Value;
-            if (CardsConfig.FanCurveByFill.Value)
-            {
-                float fill = Mathf.Clamp01((float)n / Mathf.Max(1, CardsConfig.FanMaxHandForCurve.Value));
-                archFactor *= fill;
-                tiltFactor *= fill;
-            }
-            float step = n > 1 ? Mathf.Min(stepCap, maxArc / (n - 1)) : 0f;
-            float start = -step * (n - 1) * 0.5f;
-
-            int mid = n / 2;
-            float midAngle = start + step * mid;
-            float midRad = midAngle * Mathf.Deg2Rad;
-            var collapsedRot = Quaternion.Euler(0f, 0f, -midAngle * tiltFactor);
-            var collapsedXY = new Vector2(Mathf.Sin(midRad) * radius,
-                                          (Mathf.Cos(midRad) - 1f) * radius * archFactor);
-            // Same composed depth as the steady layout (the apex is frozen wherever the gaze left it —
-            // the collapse is 120 ms and the fan no longer tracks the head, so re-aiming it would only
-            // add motion to a shape that is on its way out). Toe-in is deliberately skipped: the cards
-            // are folding back into the centre stack, which is a single pose by definition.
-            ComposeDepths(n);
+            BuildFanRows(n, out float eyeZ, out float eyeY);
+            _fanRows.PlacePlanes(
+                _fanPlanes, eyeZ, facing: 0f,
+                closing: true, collapse: e,
+                elapsed: 0f,
+                revealDuration: CardsConfig.FanOpenDuration.Value,
+                stagger: CardsConfig.FanOpenStagger.Value,
+                gap: null,
+                eyeY: eyeY);
 
             for (int i = 0; i < n; i++)
             {
                 VRCard card = _cards[i];
-                // …and an ARRIVING card is not part of the collapse either: closing the fan while a
-                // card is flying home must not yank it under the root that is about to be disabled.
                 if (card == null || card.IsHeld || IsArriving(card))
                     continue;
-                float angle = start + step * i;
-                float rad = angle * Mathf.Deg2Rad;
-                var rot = Quaternion.Euler(0f, 0f, -angle * tiltFactor);
-                var pos = new Vector3(Mathf.Sin(rad) * radius,
-                                      (Mathf.Cos(rad) - 1f) * radius * archFactor,
-                                      _depths[i]);
-                var collapsed = new Vector3(collapsedXY.x, collapsedXY.y, -ZStagger * i);
-                card.SetHome(_root, Vector3.Lerp(pos, collapsed, e),
-                    Quaternion.Slerp(rot, collapsedRot, e), 1f, instant: true);
+                var (plane, roll) = _fanPlanes[i];
+                card.SetHome(_root, new Vector3(plane.X, plane.Y, plane.Z),
+                    Quaternion.Euler(0f, 0f, roll), 1f, instant: true);
             }
         }
 
@@ -2505,6 +2796,9 @@ internal sealed class CardFan
         // A reveal that is still running is superseded: the two blends write the same home pose, and
         // "the fan is still unfolding" is no longer true the moment its content is being exchanged.
         _openElapsed = -1f;
+        _heldCard = null;
+        _heldSlot = -1;
+        ResetMotionStates();
         _rescued.Clear();
         _rescuePos.Clear();
         _rescueRot.Clear();

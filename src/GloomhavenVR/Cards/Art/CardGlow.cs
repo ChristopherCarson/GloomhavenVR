@@ -59,6 +59,59 @@ internal static class CardGlow
         return quad;
     }
 
+    private static Texture2D? _insertionInk;
+
+    /// <summary>
+    /// FrosthavenVR's rounded-rectangle SDF outline texture for the hand-fan insertion cue
+    /// (<c>CardSlotGuides.BuildInsertion</c>), replacing the old solid filled quad. Uses the same
+    /// additive <c>GloomhavenVR/Overlay</c> recipe and warm gold tint (<c>0.78, 0.58, 0.20, 0.85</c>)
+    /// so the insertion slot reads cleanly across single-row and multi-row hands without washing out
+    /// neighbouring card faces.
+    /// </summary>
+    internal static GameObject CreateInsertionOutline(string name, Transform parent, Vector3 localScale,
+        Vector3 localPos)
+    {
+        GameObject quad = CreateGlowQuad(name, parent, localScale, localPos,
+            new Color(0.78f, 0.58f, 0.20f, 0.85f));
+        MeshRenderer renderer = quad.GetComponent<MeshRenderer>();
+        Material? mat = renderer != null ? renderer.sharedMaterial : null;
+        if (mat != null)
+            mat.mainTexture = GetOrCreateInsertionInk();
+        return quad;
+    }
+
+    internal static Texture2D GetOrCreateInsertionInk()
+    {
+        if (_insertionInk != null)
+            return _insertionInk;
+        const int size = 96;
+        _insertionInk = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: true, linear: true)
+        {
+            name = "Card fan insertion ink",
+            hideFlags = HideFlags.HideAndDontSave,
+            filterMode = FilterMode.Trilinear,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float a = Mathf.Abs((x + 0.5f) / size - 0.5f) - 0.403f;
+                float b = Mathf.Abs((y + 0.5f) / size - 0.5f) - 0.403f;
+                float outsideX = Mathf.Max(0f, a);
+                float outsideY = Mathf.Max(0f, b);
+                float edge = Mathf.Sqrt(outsideX * outsideX + outsideY * outsideY)
+                    + Mathf.Min(0f, Mathf.Max(a, b)) - 0.065f;
+                byte ink = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01((0.017f - Mathf.Abs(edge)) * size));
+                pixels[x + y * size] = new Color32(ink, ink, ink, ink);
+            }
+        }
+        _insertionInk.SetPixels32(pixels);
+        _insertionInk.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+        return _insertionInk;
+    }
+
     /// <summary>
     /// Attach the ladder ranking (<see cref="CardCueOrder"/>) to a mod-owned card cue that floats
     /// FREE of the control board — the hand fan's insertion glow, the item fan's usable frame.

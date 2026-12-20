@@ -1417,6 +1417,7 @@ internal static partial class Loc
         // (2026-08-22 settings audit, question (b)).
         ["vr_sec_figures"] = Pair("Figures", "Figuren"),
         ["vr_sec_cardhand"] = Pair("Cards", "Karten"),
+        ["vr_sec_handfan"] = Pair("Hand fan", "Handfächer"),
         ["vr_sec_piles_hints"] = Pair("Piles & hints", "Stapel & Hinweise"),
         // Tafeln's new sections: the unified bar family, the 2D screen's everyday face, and
         // how the panels are operated.

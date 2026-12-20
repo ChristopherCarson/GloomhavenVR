@@ -614,6 +614,42 @@ NAME_DIFFERS_ON_PURPOSE = {
 # joining a curated family with no row and no line here. Added by hand rather than by --bless, so
 # that every addition had to be argued instead of blessed in a batch.
 KNOWN_ORPHANS = {
+    # Build781 (2026-12-20 maintainer request — FrosthavenVR curated "Hand fan" section parity):
+    # curating the 12 everyday Hand fan rows (FanPitchDegrees, FanRowsEnabled, FanCardsPerRow,
+    # FanRowGap, FanRowSpread, FanSideDepthCurve, FanCurveByFill, FanFlatCurvatureFactor,
+    # FanTiltFactor, FanCurvePower, FanCurveMinCards, FanMaxHandForCurve) makes (Cards, "Fan")
+    # a curated family. The remaining 29 fine-tuning, animation-timing, character-swap, sound,
+    # pile-radius and retired legacy keys intentionally stay one level deeper in Advanced >
+    # Cards & fan (matching FrosthavenVR's curated vs Advanced split).
+    ("Cards", "FanArcDegrees"),
+    ("Cards", "FanArcSweepDegrees"),
+    ("Cards", "FanCloseDuration"),
+    ("Cards", "FanEffectiveRadius"),
+    ("Cards", "FanFaceViewer"),
+    ("Cards", "FanFollowDeadzone"),
+    ("Cards", "FanFollowSmoothing"),
+    ("Cards", "FanGazeApexFollow"),
+    ("Cards", "FanGazeBias"),
+    ("Cards", "FanGazeSmoothing"),
+    ("Cards", "FanHideSound"),
+    ("Cards", "FanHoverSplitScale"),
+    ("Cards", "FanOpenDuration"),
+    ("Cards", "FanOpenStagger"),
+    ("Cards", "FanPalmOffset"),
+    ("Cards", "FanPerCardStepDegrees"),
+    ("Cards", "FanRadius"),
+    ("Cards", "FanRevealSound"),
+    ("Cards", "FanSelectedPopForward"),
+    ("Cards", "FanSplitFalloff"),
+    ("Cards", "FanSplitMultiplier"),
+    ("Cards", "FanSwapArc"),
+    ("Cards", "FanSwapDuration"),
+    ("Cards", "FanSwapOverlap"),
+    ("Cards", "FanSwapSeedScale"),
+    ("Cards", "FanSwapSettleOvershoot"),
+    ("Cards", "FanSwapSpinDegrees"),
+    ("Cards", "FanSwapStagger"),
+    ("Cards", "FanSwapTravel"),
     # 2026-10-19 maintainer ruling: pillar LOD is removed on every platform.
     # The key is hidden by the catalog's INERT marker and retained only to read
     # existing files; no active selector or profile may consume its value.

@@ -419,6 +419,11 @@ internal static partial class Defaults
     internal const float FanFaceViewer = 1f;                                                          // => [Cards] FanFaceViewer
     internal const float FanGazeApexFollow = 1f;                                                      // => [Cards] FanGazeApexFollow
     internal const float FanGazeSmoothing = 6f;                                                       // => [Cards] FanGazeSmoothing
+    internal const float FanPitchDegrees = 12f;                                                       // => [Cards] FanPitchDegrees
+    internal const bool FanRowsEnabled = false;                                                       // => [Cards] FanRowsEnabled
+    internal const int FanCardsPerRow = 7;                                                            // => [Cards] FanCardsPerRow
+    internal const float FanRowGap = 0.12f;                                                           // => [Cards] FanRowGap
+    internal const float FanRowSpread = 1f;                                                           // => [Cards] FanRowSpread
     internal static readonly Vector3[] ItemUseSlotOffset_ByBoard = { ItemUseSlotOffset_Oak, ItemUseSlotOffset_Steel, ItemUseSlotOffset_Bronze };
     internal static readonly Vector3[] ItemCardOffset_ByBoard = { ItemCardOffset_Oak, ItemCardOffset_Steel, ItemCardOffset_Bronze };
     internal static readonly Vector3[] ShortRestCaptionOffset_ByBoard = { ShortRestCaptionOffset_Oak, ShortRestCaptionOffset_Steel, ShortRestCaptionOffset_Bronze };

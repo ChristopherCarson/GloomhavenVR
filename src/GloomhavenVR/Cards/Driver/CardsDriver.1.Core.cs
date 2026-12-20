@@ -439,6 +439,11 @@ internal sealed partial class CardsDriver : MonoBehaviour
         // established live-apply path so a hand-edited cfg / menu step also logs the change.
         CardsConfig.FanFaceViewer.SettingChanged += OnFanTuningChanged;
         CardsConfig.FanGazeApexFollow.SettingChanged += OnFanTuningChanged;
+        CardsConfig.FanPitchDegrees.SettingChanged += OnFanTuningChanged;
+        CardsConfig.FanRowsEnabled.SettingChanged += OnFanTuningChanged;
+        CardsConfig.FanCardsPerRow.SettingChanged += OnFanTuningChanged;
+        CardsConfig.FanRowGap.SettingChanged += OnFanTuningChanged;
+        CardsConfig.FanRowSpread.SettingChanged += OnFanTuningChanged;
         // Item 12 (global): the movement scheme re-applies the board orientation live —
         // switching Frei → Begrenzt re-levels a freely rotated board. The pitch-window edges
         // are per-board (BoardPitchMin/Max_<board>) and subscribe in SubscribeBoardTuning, so a
@@ -482,6 +487,11 @@ internal sealed partial class CardsDriver : MonoBehaviour
         CardsConfig.FanHoverSplitScale.SettingChanged -= OnFanTuningChanged;
         CardsConfig.FanFaceViewer.SettingChanged -= OnFanTuningChanged;
         CardsConfig.FanGazeApexFollow.SettingChanged -= OnFanTuningChanged;
+        CardsConfig.FanPitchDegrees.SettingChanged -= OnFanTuningChanged;
+        CardsConfig.FanRowsEnabled.SettingChanged -= OnFanTuningChanged;
+        CardsConfig.FanCardsPerRow.SettingChanged -= OnFanTuningChanged;
+        CardsConfig.FanRowGap.SettingChanged -= OnFanTuningChanged;
+        CardsConfig.FanRowSpread.SettingChanged -= OnFanTuningChanged;
         CardsConfig.BoardMoveMode.SettingChanged -= OnMoveModeChanged;
         CardsConfig.BoardMoveMode.SettingChanged -= OnOrientationChanged;
     }

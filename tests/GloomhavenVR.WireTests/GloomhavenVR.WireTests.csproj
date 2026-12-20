@@ -701,4 +701,10 @@
     <Compile Include="$(RepoRoot)src/GloomhavenVR/Net/RewardContinuationState.cs" />
     <Compile Include="MapContinuationVectors.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)src/GloomhavenVR/Cards/CardFanLayout.cs" Link="cards/CardFanLayout.cs" />
+    <Compile Include="$(RepoRoot)src/GloomhavenVR/Cards/HandFanRows.cs" Link="cards/HandFanRows.cs" />
+    <Compile Include="$(RepoRoot)src/GloomhavenVR/Cards/CardRowFlight.cs" Link="cards/CardRowFlight.cs" />
+    <Compile Include="HandFanRowsVectors.cs" />
+  </ItemGroup>
 </Project>

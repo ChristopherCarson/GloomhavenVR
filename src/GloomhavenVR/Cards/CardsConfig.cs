@@ -578,6 +578,21 @@ internal static class CardsConfig
     /// card. Low = lazy/heavy, high = snappy (and more head-jitter sensitive).</summary>
     internal static ConfigEntry<float> FanGazeSmoothing = null!;
 
+    /// <summary>Hand fan (global): pitch angle in degrees around the fan's horizontal axis (positive tilts top closer).</summary>
+    internal static ConfigEntry<float> FanPitchDegrees = null!;
+
+    /// <summary>Hand fan (global): split long hands into multiple stacked rows above the palm.</summary>
+    internal static ConfigEntry<bool> FanRowsEnabled = null!;
+
+    /// <summary>Hand fan (global): maximum cards per row when multiple rows are enabled.</summary>
+    internal static ConfigEntry<int> FanCardsPerRow = null!;
+
+    /// <summary>Hand fan (global): vertical gap between stacked rows as a fraction of card height.</summary>
+    internal static ConfigEntry<float> FanRowGap = null!;
+
+    /// <summary>Hand fan (global): horizontal card spacing multiplier in the multi-row fan.</summary>
+    internal static ConfigEntry<float> FanRowSpread = null!;
+
     /// <summary>
     /// The shipped per-board element layout, indexed by <c>(int)ControlBoard</c>: Oak, Steel, Bronze.
     ///
@@ -1663,14 +1678,20 @@ internal static class CardsConfig
             "hand is — nearly flat with a few cards, arched/tilted when the hand is full (Demeo " +
             "CardHandView). false = the old constant curvature at every hand size.");
         FanMaxHandForCurve = file.Bind("Cards", "FanMaxHandForCurve", Defaults.FanMaxHandForCurve,
-            "Demeo parity (G1): hand size at which the fan reaches full curvature. fill = " +
-            "cardCount / this (clamped 0..1) scales the arch + tilt.");
+            new ConfigDescription(
+                "Demeo parity (G1): hand size at which the fan reaches full curvature. fill = " +
+                "cardCount / this (clamped 0..1) scales the arch + tilt.",
+                new AcceptableValueRange<int>(1, 30)));
         FanFlatCurvatureFactor = file.Bind("Cards", "FanFlatCurvatureFactor", Defaults.FanFlatCurvatureFactor,
-            "Demeo parity (G1): the vertical-arch factor at a FULL hand (fill = 1). This is the " +
-            "pre-Demeo constant value; with FanCurveByFill it is now the fill=1 target and the " +
-            "arch scales down toward flat as the hand shrinks.");
+            new ConfigDescription(
+                "Demeo parity (G1): the vertical-arch factor at a FULL hand (fill = 1). This is the " +
+                "pre-Demeo constant value; with FanCurveByFill it is now the fill=1 target and the " +
+                "arch scales down toward flat as the hand shrinks.",
+                new AcceptableValueRange<float>(0f, 2f)));
         FanTiltFactor = file.Bind("Cards", "FanTiltFactor", Defaults.FanTiltFactor,
-            "Demeo parity (G1): the per-card Z-tilt factor at a FULL hand (fill = 1), scaled by fill.");
+            new ConfigDescription(
+                "Demeo parity (G1): the per-card Z-tilt factor at a FULL hand (fill = 1), scaled by fill.",
+                new AcceptableValueRange<float>(0f, 2f)));
         FanSplitMultiplier = file.Bind("Cards", "FanSplitMultiplier", Defaults.FanSplitMultiplier,
             "Demeo parity (G2): how far (real meters) the fan's cards slide sideways to open a gap " +
             "around the hovered card (Demeo splits the whole fan apart, not just the hovered card). " +
@@ -1953,6 +1974,50 @@ internal static class CardsConfig
                 "jitter; higher = the fan presents the looked-at card faster. 8 reaches ~90% of a head " +
                 "turn in ~0.3 s.",
                 new AcceptableValueRange<float>(1f, 30f)));
+
+        // ---- FrosthavenVR multi-row hand fan + pitch angle ----
+        FanPitchDegrees = file.Bind("Cards", "FanPitchDegrees", Defaults.FanPitchDegrees,
+            new ConfigDescription(
+                "Tilts the hand fan toward or away from you in degrees. Positive tips the top of the " +
+                "cards closer to you; 0 aims straight at your eyes; negative tilts the top further back. " +
+                "Applies live to scenario and map-room fans.",
+                new AcceptableValueRange<float>(-45f, 45f)));
+        FanRowsEnabled = file.Bind("Cards", "FanRowsEnabled", Defaults.FanRowsEnabled,
+            "Fan out long hands into rows above the palm.");
+        FanCardsPerRow = file.Bind("Cards", "FanCardsPerRow", Defaults.FanCardsPerRow,
+            new ConfigDescription(
+                "Maximum cards per row when multiple rows are enabled.",
+                new AcceptableValueRange<int>(2, 20)));
+        FanRowGap = file.Bind("Cards", "FanRowGap", Defaults.FanRowGap,
+            new ConfigDescription(
+                "Vertical gap between rows as a fraction of card height.",
+                new AcceptableValueRange<float>(0f, 0.8f)));
+        FanRowSpread = file.Bind("Cards", "FanRowSpread", Defaults.FanRowSpread,
+            new ConfigDescription(
+                "Horizontal card spacing multiplier in the multi-row fan.",
+                new AcceptableValueRange<float>(0.7f, 1.5f)));
+    }
+
+    internal static HandFanRows.Options FanRowOptions()
+    {
+        bool rowsOn = FanRowsEnabled != null && FanRowsEnabled.Value;
+        int perRow = rowsOn ? Mathf.Clamp(FanCardsPerRow != null ? FanCardsPerRow.Value : Defaults.FanCardsPerRow, 2, 20) : 0;
+        float rowGap = Mathf.Clamp(FanRowGap != null ? FanRowGap.Value : Defaults.FanRowGap, 0f, 0.8f);
+        float rowSpread = Mathf.Clamp(FanRowSpread != null ? FanRowSpread.Value : Defaults.FanRowSpread, 0.7f, 1.5f);
+        return new HandFanRows.Options(
+            perRow,
+            rowGap,
+            rowSpread,
+            FanArcSweepDegrees != null ? FanArcSweepDegrees.Value : Defaults.FanArcSweepDegrees,
+            FanPerCardStepDegrees != null ? FanPerCardStepDegrees.Value : Defaults.FanPerCardStepDegrees,
+            FanEffectiveRadius != null ? FanEffectiveRadius.Value : Defaults.FanEffectiveRadius,
+            FanFlatCurvatureFactor != null ? FanFlatCurvatureFactor.Value : Defaults.FanFlatCurvatureFactor,
+            FanTiltFactor != null ? FanTiltFactor.Value : Defaults.FanTiltFactor,
+            FanCurveByFill != null ? FanCurveByFill.Value : Defaults.FanCurveByFill,
+            FanMaxHandForCurve != null ? FanMaxHandForCurve.Value : Defaults.FanMaxHandForCurve,
+            FanSideDepthCurve != null ? FanSideDepthCurve.Value : Defaults.FanSideDepthCurve,
+            FanCurvePower != null ? FanCurvePower.Value : Defaults.FanCurvePower,
+            FanCurveMinCards != null ? FanCurveMinCards.Value : Defaults.FanCurveMinCards);
     }
 
     /// <summary>

@@ -512,6 +512,11 @@ internal static partial class Loc
             ["Cards/FanFaceViewer"] = Pair("Fan: cards face you", "Fächer: Karten zu dir"),
             ["Cards/FanGazeApexFollow"] = Pair("Fan: gaze lifts bow", "Fächer: Blick hebt Bogen"),
             ["Cards/FanGazeSmoothing"] = Pair("Fan: gaze smoothing", "Fächer: Blick-Glättung"),
+            ["Cards/FanPitchDegrees"] = Pair("Fan: pitch angle (°)", "Fächer: Kippwinkel (°)"),
+            ["Cards/FanRowsEnabled"] = Pair("Multiple rows", "Mehrere Kartenreihen"),
+            ["Cards/FanCardsPerRow"] = Pair("Cards per row", "Karten je Reihe"),
+            ["Cards/FanRowGap"] = Pair("Vertical row gap", "Vertikaler Reihenabstand"),
+            ["Cards/FanRowSpread"] = Pair("Horizontal card spacing", "Horizontaler Kartenabstand"),
             // Per-board geometry families (Debug ▸ Brett-Geometrie; heading names the board).
             ["Cards/RestButtonOffset"] = Pair("Rest buttons: position", "Rast-Tasten: Position"),
             ["Cards/RestButtonDiameter"] = Pair("Rest buttons: size (m)", "Rast-Tasten: Größe (m)"),

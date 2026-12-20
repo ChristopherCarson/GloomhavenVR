@@ -2366,6 +2366,24 @@ internal static partial class Loc
                 + "weg). Die Wölbung ist quadratisch (FanCurvePower) im Abstand zur Mitte und wächst mit der "
                 + "Handgröße ein (flach unter FanCurveMinCards, voll bei FanMaxHandForCurve). "
                 + "Greif-/Hover-Raycasting folgt bei beiden Vorzeichen. 0 = flach (das alte Billboard-Blatt).",
+            ["Cards/FanPitchDegrees"] =
+                "Handfächer (global): KIPPWINKEL in Grad um die waagerechte Achse deiner Hand. Positiv "
+                + "kippt die Oberkante der Karten näher zu dir (etwas aufrechter / stärker zu dir "
+                + "geneigt), negativ kippt sie weiter nach hinten (flacher). 0° richtet den Fächer "
+                + "genau senkrecht zur Blicklinie auf deine Augen aus. Wirkt sofort im Szenario- und "
+                + "Weltkarten-Handfächer; Position, Reihenfolge und Greifflächen folgen mit.",
+            ["Cards/FanRowsEnabled"] =
+                "Handfächer (global): Teilt große Kartenhände oberhalb der Handfläche in mehrere "
+                + "übereinanderliegende Reihen auf.",
+            ["Cards/FanCardsPerRow"] =
+                "Handfächer (global): Maximale Anzahl an Karten pro Reihe, wenn mehrere Kartenreihen "
+                + "aktiviert sind.",
+            ["Cards/FanRowGap"] =
+                "Handfächer (global): Vertikaler Abstand zwischen übereinanderliegenden Reihen als "
+                + "Anteil der Kartenhöhe.",
+            ["Cards/FanRowSpread"] =
+                "Handfächer (global): Horizontaler Abstandsfaktor der Karten innerhalb jeder Reihe im "
+                + "mehrreihigen Handfächer (1 behält den ursprünglichen Abstand).",
             ["Cards/FanCurvePower"] =
                 "Handfächer (global): Exponent der Tiefenkrümmung, angewendet auf den Mittenabstands-Anteil "
                 + "jeder Karte (0 bei der mittleren Karte, 1 bei der äußersten). 2 = quadratisch (sanft nahe "

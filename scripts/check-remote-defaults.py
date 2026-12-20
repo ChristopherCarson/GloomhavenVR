@@ -168,6 +168,11 @@ PAIRS = [
     ("Net/Remote/RemoteHandFan.cs", "_splitFalloff", "Cards", "FanSplitFalloff"),
     ("Net/Remote/RemoteHandFan.cs", "_splitScale", "Cards", "FanHoverSplitScale"),
     ("Net/Remote/RemoteHandFan.cs", "_popForward", "Cards", "FanSelectedPopForward"),
+    ("Net/Remote/RemoteHandFan.cs", "_pitchDegrees", "Cards", "FanPitchDegrees"),
+    ("Net/Remote/RemoteHandFan.cs", "_rowsEnabledOn", "Cards", "FanRowsEnabled"),
+    ("Net/Remote/RemoteHandFan.cs", "_cardsPerRow", "Cards", "FanCardsPerRow"),
+    ("Net/Remote/RemoteHandFan.cs", "_rowGap", "Cards", "FanRowGap"),
+    ("Net/Remote/RemoteHandFan.cs", "_rowSpread", "Cards", "FanRowSpread"),
     # The hand fan's REVEAL. These were `const OpenSeconds/OpenStagger` — frozen, so a peer's fan
     # opened at THIS client's timing no matter what its owner had tuned. They became
     # wire-overridable fields (record 28, ids 154..155) the moment the record was PAGED and had room
@@ -325,18 +330,21 @@ PAIRS = [
 
 DEFAULTS_DIR = SRC / "Defaults"
 
-# One annotated Defaults line: `internal const float FanTiltFactor = 0.85f;  // => [Cards] FanTiltFactor`
+# One annotated Defaults line: float, int, or bool
 ENTRY_RE = re.compile(
-    r"internal\s+const\s+float\s+(?P<name>\w+)\s*=\s*(?P<init>-?[\d.]+)f\s*;\s*"
+    r"internal\s+const\s+(?P<type>float|int|bool)\s+(?P<name>\w+)\s*=\s*(?P<init>true|false|-?[\d.]+f?)\s*;\s*"
     r"//\s*=>\s*\[(?P<section>[^\]]+)\]\s+(?P<key>\S+)")
 
 
 def defaults_table():
-    """(section, key) -> (entry name, value) for every float default in src/.../Defaults/."""
+    """(section, key) -> (entry name, value) for every float/int/bool default in src/.../Defaults/."""
     out = {}
     for path in sorted(DEFAULTS_DIR.glob("Defaults.*.cs")):
         for m in ENTRY_RE.finditer(path.read_text(encoding="utf-8")):
-            out[(m.group("section"), m.group("key"))] = (m.group("name"), float(m.group("init")))
+            t = m.group("type")
+            raw = m.group("init")
+            val = (raw == "true") if t == "bool" else (int(raw) if t == "int" else float(raw.rstrip("f")))
+            out[(m.group("section"), m.group("key"))] = (m.group("name"), val)
     return out
 
 
@@ -408,14 +416,16 @@ def frozen(rel, const):
             return ("expr", m.group(1).strip())
         raw = parts[VECTOR_COMPONENT[component]]
     else:
-        m = re.search(r"const float " + const + r" *= *([^;]+);", text)
+        m = re.search(r"const (?:float|int|bool) " + const + r" *= *([^;]+);", text)
         if not m:
-            m = re.search(r"private (?:readonly )?float " + const + r" *= *([^;]+);", text)
+            m = re.search(r"private (?:readonly )?(?:float|int|bool) " + const + r" *= *([^;]+);", text)
         if not m:
             return None
         raw = m.group(1).strip()
     if raw.startswith("Defaults."):
         return ("ref", raw[len("Defaults."):])
+    if raw in ("true", "false"):
+        return ("literal", raw == "true")
     try:
         return ("literal", float(raw.rstrip("f")))
     except ValueError:

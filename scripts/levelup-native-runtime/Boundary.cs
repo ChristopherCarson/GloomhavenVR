@@ -304,6 +304,7 @@ namespace GloomhavenVR.WorldUI
         internal static int CompositeTransfers=0;
         private static void ReleasePreConvertHide(UIWindow window,string why) { CompositeTransfers++; }
         private static void ReleaseScreenBind(UIWindow window,string why) { }
+        internal static bool ClampAutoOpenBottomAboveScene(ref Vector3 pos,float halfHeight,float worldScale,bool includeGrabBar) => false;
 
     }
 }
