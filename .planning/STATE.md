@@ -1,3 +1,12 @@
+**Remote hand-fan per-card flight history across reorder & reflow, Build782, 2026-12-21.**
+
+Follow-up to Build781 closing a remote choreography gap found during code audit: `RemoteHandFan.Rebuild` (`N <-> N-1` card pluck/insert) and `RemoteHandFan.CarryReorderedPoses` (same-count `FanArcOrder` reorder) previously carried slab transforms across `_reflowFrom[i]` without remapping the per-slab motion/flight arrays (`_slabFlights`, `_slabLastPos/Rot`, `_slabLastRow`, `_slabLastIndex`, `_slabLastRowCount`, `_slabLastHadGap`, `_slabHasMotion`, `_slabSplit`).
+- Added allocation-free `FanReflowMap.Remap<T>` (`unique` mode prevents flight-object aliasing) in `Net/FanReflowMap.cs` and wired `RemoteHandFan.RemapSlabMotion` into both `CarryReorderedPoses` and `Rebuild` (plus the geometry-only `TryRawHeldFanVacancy` fallback for `heldSeat` on `N -> N-1` when `FanArcOrder` is absent).
+- Updated `RemoteHandFan.LayoutCards` to keep `_slabLastPos/Rot` synchronized with the live rendered slab pose during return glides and non-popped exponential lerps, so within-row `0.20 s` slides and cross-row `0.34 s` / `-36 mm` arc flights always launch from each card's own prior seat without snapping.
+- Added `FanReflowMap.Remap` unit vectors (within-row reorder, `7->8` row-overflow cross-row carry, unique flight ownership) to `tests/GloomhavenVR.WireTests/HandFanRowsVectors.cs`; bumped `NetProtocol.ModBuild` to `782` (no wire format change).
+
+Class B (bounded receiver-side choreography fix; tests explicitly deferred on maintainer request "warte mit den Tests bis zu meinem go"). Strict `scripts/ci-build.sh Release` compiled clean (0 warnings, 0 errors); source gates, WireTests, local suites, and live Windows Virtual HMD verification pending maintainer go.
+
 **FrosthavenVR multi-row hand fan, insertion outline overlay, configurable pitch & 1:1 multiplayer parity, Build781, 2026-12-20.**
 
 Ported FrosthavenVR's multi-row card-hand choreography, SDF insertion outline overlay, configurable fan reading pitch, curated VR Options `Hand fan` (`Handfächer`) section, and exact shipped defaults into GloomhavenVR with full 1:1 owner-driven multiplayer parity:

@@ -340,7 +340,7 @@ internal sealed class RemoteHandFan
 
     private readonly Cards.HandFanRows _fanRows = new();
     private readonly List<(Cards.CardFanLayout.Plane Plane, float Roll)> _fanPlanes = new(MaxCards);
-    private readonly Cards.CardRowFlight[] _slabFlights = new Cards.CardRowFlight[MaxCards];
+    private readonly Cards.CardRowFlight?[] _slabFlights = new Cards.CardRowFlight?[MaxCards];
     private readonly Vector3[] _slabLastPos = new Vector3[MaxCards];
     private readonly Quaternion[] _slabLastRot = new Quaternion[MaxCards];
     private readonly int[] _slabLastRow = new int[MaxCards];
@@ -349,6 +349,15 @@ internal sealed class RemoteHandFan
     private readonly bool[] _slabLastHadGap = new bool[MaxCards];
     private readonly bool[] _slabHasMotion = new bool[MaxCards];
     private readonly float[] _slabSplit = new float[MaxCards];
+    private readonly Cards.CardRowFlight?[] _slabFlightsScratch = new Cards.CardRowFlight?[MaxCards];
+    private readonly Vector3[] _slabLastPosScratch = new Vector3[MaxCards];
+    private readonly Quaternion[] _slabLastRotScratch = new Quaternion[MaxCards];
+    private readonly int[] _slabLastRowScratch = new int[MaxCards];
+    private readonly int[] _slabLastIndexScratch = new int[MaxCards];
+    private readonly int[] _slabLastRowCountScratch = new int[MaxCards];
+    private readonly bool[] _slabLastHadGapScratch = new bool[MaxCards];
+    private readonly bool[] _slabHasMotionScratch = new bool[MaxCards];
+    private readonly float[] _slabSplitScratch = new float[MaxCards];
     private float _openClock;
     private Vector3 _smoothedHead;
     private bool _hasSmoothedHead;
@@ -376,6 +385,26 @@ internal sealed class RemoteHandFan
             _slabSplit[i] = 0f;
         }
         _lastRestingHeldSlot = -1;
+    }
+
+    /// <summary>
+    /// Carry per-card row/index/pose/flight motion history across a slab rebuild or same-count
+    /// reorder via <see cref="_reflowFrom"/> (<c>newIndex -&gt; oldIndex</c>), mirroring the
+    /// per-card <c>Dictionary&lt;VRCard, CardMotionState&gt;</c> in <see cref="CardFan"/> so
+    /// within-row slides and cross-row arc flights trigger from each card's own prior seat.
+    /// </summary>
+    private void RemapSlabMotion(int oldCount, int newCount, bool hasMapping)
+    {
+        int[]? map = hasMapping ? _reflowFrom : null;
+        FanReflowMap.Remap(_slabFlights, _slabFlightsScratch, oldCount, newCount, map, null, unique: true);
+        FanReflowMap.Remap(_slabLastPos, _slabLastPosScratch, oldCount, newCount, map, default);
+        FanReflowMap.Remap(_slabLastRot, _slabLastRotScratch, oldCount, newCount, map, Quaternion.identity);
+        FanReflowMap.Remap(_slabLastRow, _slabLastRowScratch, oldCount, newCount, map, -1);
+        FanReflowMap.Remap(_slabLastIndex, _slabLastIndexScratch, oldCount, newCount, map, -1);
+        FanReflowMap.Remap(_slabLastRowCount, _slabLastRowCountScratch, oldCount, newCount, map, -1);
+        FanReflowMap.Remap(_slabLastHadGap, _slabLastHadGapScratch, oldCount, newCount, map, false);
+        FanReflowMap.Remap(_slabHasMotion, _slabHasMotionScratch, oldCount, newCount, map, false);
+        FanReflowMap.Remap(_slabSplit, _slabSplitScratch, oldCount, newCount, map, 0f);
     }
 
     // ---- HIGHLIGHT (extension record 6) --------------------------------------------------------
@@ -5127,8 +5156,8 @@ internal sealed class RemoteHandFan
                 if (opening || closing || swapping || returnGliding || !(i < _seeded.Count && _seeded[i]))
                 {
                     flight.Clear();
-                    _slabLastPos[i] = pos;
-                    _slabLastRot[i] = rot;
+                    _slabLastPos[i] = returnGliding ? t.localPosition : pos;
+                    _slabLastRot[i] = returnGliding ? t.localRotation : rot;
                 }
                 else
                 {
@@ -5203,6 +5232,11 @@ internal sealed class RemoteHandFan
             float k = 1f - Mathf.Exp(-_lerpSpeed * Mathf.Max(dt, 0f));
             t.localPosition = Vector3.Lerp(t.localPosition, pos, k);
             t.localRotation = Quaternion.Slerp(t.localRotation, rot, k);
+            if (i < MaxCards && popT <= 0f)
+            {
+                _slabLastPos[i] = t.localPosition;
+                _slabLastRot[i] = t.localRotation;
+            }
             Vector3 scaled = Vector3.Lerp(t.localScale, want, k);
             t.localScale = (scaled - want).sqrMagnitude < 1e-8f ? want : scaled;
         }
@@ -6076,6 +6110,7 @@ internal sealed class RemoteHandFan
             t.localPosition = _carryPos[from]; t.localRotation = _carryRot[from];
             t.localScale = Vector3.one * _carryScale[from];
         }
+        RemapSlabMotion(count, count, hasMapping: true);
     }
 
     /// <summary>Destroy and recreate exactly <paramref name="count"/> back-on-both-faces slabs, each
@@ -6116,13 +6151,17 @@ internal sealed class RemoteHandFan
         // carries the incoming arc order; mapping both generations through model seats preserves
         // the same card even when the two arrays have different lengths. No face lookup is needed.
         bool carry = false;
+        int oldCount = _builtCount;
         if (_builtCount > 0 && _cards.Count == _builtCount)
         {
             int heldSeat = -1;
-            if (count == _builtCount - 1
-                && _owner.SingleHeldHandSeat(out int liveSeat, out int liveLen, out _)
-                && liveLen == count + 1)
-                heldSeat = liveSeat;
+            if (count == _builtCount - 1)
+            {
+                if (_owner.SingleHeldHandSeat(out int liveSeat, out int liveLen, out _) && liveLen == count + 1)
+                    heldSeat = liveSeat;
+                else if (_owner.TryRawHeldFanVacancy(out int rawSeat, out int rawLen) && rawLen == count + 1)
+                    heldSeat = rawSeat;
+            }
             else if (count == _builtCount + 1 && _fistCount == _builtCount)
                 heldSeat = _fistSeat;
             if (_poseOrderCount == _builtCount && _owner.FanArcOrderCount == count)
@@ -6270,6 +6309,7 @@ internal sealed class RemoteHandFan
         }
 
         _builtCount = count;
+        RemapSlabMotion(oldCount, count, carry);
         _lastCarried = 0;
         for (int i = 0; i < _seeded.Count; i++)
         {

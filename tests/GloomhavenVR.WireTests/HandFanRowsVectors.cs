@@ -331,6 +331,68 @@ internal static class HandFanRowsVectors
                 Near(t, recoveredPitch, pitch, $"AvatarMirror recovers pitch={pitch} at biasYaw={biasYaw}", 0.05f);
             }
         }
+
+        t.Case("hand-fan multiplayer: FanReflowMap.Remap carries per-card flight history across reorder & row overflow");
+        // 7-card hand (4 in row 0, 3 in row 1) inserts a returned card at index 1 in row 0 -> 8 cards:
+        //   i=0 <- 0 (row 0 -> 0), i=1 <- -1 (new), i=2 <- 1 (row 0 -> 0, shifted),
+        //   i=3 <- 2 (row 0 -> 0, shifted), i=4 <- 3 (row 0 -> 1 CROSS-ROW!), i=5..7 <- 4..6 (row 1 -> 1, shifted).
+        int[] oldOrder7 = { 0, 1, 2, 3, 4, 6, 7 };
+        int[] newOrder8 = { 0, 5, 1, 2, 3, 4, 6, 7 };
+        var reflow = new int[12];
+        t.True(FanReflowMap.TryJoin(oldOrder7, 7, newOrder8, 8, NetProtocol.FanArcOrderMaxSeats, reflow),
+            "TryJoin maps 7->8 insertion reorder cleanly");
+
+        var flights = new CardRowFlight?[12];
+        var flightsScratch = new CardRowFlight?[12];
+        var rowsHist = new int[12];
+        var rowsScratch = new int[12];
+        var idxHist = new int[12];
+        var idxScratch = new int[12];
+        var posHist = new Vector3[12];
+        var posScratch = new Vector3[12];
+        for (int i = 0; i < 12; i++) { rowsHist[i] = -1; idxHist[i] = -1; }
+        for (int i = 0; i < 7; i++)
+        {
+            flights[i] = new CardRowFlight();
+            rowsHist[i] = i < 4 ? 0 : 1;
+            idxHist[i] = i;
+            posHist[i] = new Vector3(i * 0.05f, i < 4 ? 0f : 0.11f, 0f);
+        }
+        CardRowFlight? oldSlot3Flight = flights[3];
+
+        FanReflowMap.Remap(flights, flightsScratch, 7, 8, reflow, null, unique: true);
+        FanReflowMap.Remap(rowsHist, rowsScratch, 7, 8, reflow, -1);
+        FanReflowMap.Remap(idxHist, idxScratch, 7, 8, reflow, -1);
+        FanReflowMap.Remap(posHist, posScratch, 7, 8, reflow, default);
+
+        t.Equal(-1, rowsHist[1], "newly inserted slot 1 resets prior row history");
+        t.Equal(-1, idxHist[1], "newly inserted slot 1 resets prior index history");
+        t.True(flights[1] == null, "newly inserted slot 1 gets fresh flight slot");
+        t.Equal(0, rowsHist[2], "shifted row-0 neighbor at slot 2 keeps row 0");
+        t.Equal(1, idxHist[2], "shifted row-0 neighbor at slot 2 keeps old index 1 != 2 (triggers within-row slide)");
+        Near(t, posHist[2].x, 0.05f, "shifted row-0 neighbor starts slide from old slot 1 position");
+        t.Equal(0, rowsHist[4], "overflow card at slot 4 keeps old row 0 != new row 1 (triggers cross-row arc flight)");
+        t.Equal(3, idxHist[4], "overflow card at slot 4 keeps old index 3");
+        Near(t, posHist[4].y, 0f, "overflow card at slot 4 lifts off from row 0 Y, not old slot 4 row 1 Y");
+        t.True(ReferenceEquals(flights[4], oldSlot3Flight), "overflow card carries its own CardRowFlight instance");
+        t.Equal(1, rowsHist[5], "shifted row-1 neighbor at slot 5 keeps row 1");
+        t.Equal(4, idxHist[5], "shifted row-1 neighbor at slot 5 keeps old index 4 != 5 (triggers within-row slide)");
+        t.True(flightsScratch.All(f => f == null), "unique remap leaves no lingering flight refs in scratch");
+
+        // Same-count within-row reorder (move seat 1 -> seat 3 in row 0) preserves row 1 untouched & shifts row 0.
+        int[] beforeSame = { 0, 1, 2, 3, 4, 5, 6, 7 };
+        int[] afterSame = { 0, 2, 3, 1, 4, 5, 6, 7 };
+        t.True(FanReflowMap.TryJoin(beforeSame, 8, afterSame, 8, NetProtocol.FanArcOrderMaxSeats, reflow),
+            "TryJoin maps same-count within-row reorder");
+        for (int i = 0; i < 8; i++) { rowsHist[i] = i < 4 ? 0 : 1; idxHist[i] = i; }
+        FanReflowMap.Remap(rowsHist, rowsScratch, 8, 8, reflow, -1);
+        FanReflowMap.Remap(idxHist, idxScratch, 8, 8, reflow, -1);
+        t.Equal(0, idxHist[0], "unmoved card 0 keeps index 0 == 0");
+        t.Equal(2, idxHist[1], "card shifted 2->1 carries old index 2 != 1");
+        t.Equal(3, idxHist[2], "card shifted 3->2 carries old index 3 != 2");
+        t.Equal(1, idxHist[3], "reordered card 1->3 carries old index 1 != 3");
+        for (int i = 4; i < 8; i++)
+            t.Equal(i, idxHist[i], $"untouched row-1 card {i} stays at index {i} (zero spurious flight)");
     }
 
     private static Vector3 RotateAround(Vector3 v, Vector3 axis, float radians)
