@@ -169,6 +169,64 @@ internal static class BoardRigPoseVectors
         t.True(fallback.x == 1 && fallback.y == 0, "degenerate seat retains valid head heading");
         fallback = BoardPlacementPose.Heading(head, head, Vector3.up);
         t.True(fallback.z == 1, "vertical head and coincident board retain finite fallback");
+
+        t.Case("board arrival: scenario map exclusion keeps spawning control board clear of map and walls");
+        Vector3 mapCenter = new(0f, 0f, 0f);
+        Vector2 mapHalf = new(10f, 8f);
+        float scale = 10f; // 1 m = 10 wu; SpawnRing seats player 0.35 m outside -> z = -11.5, y = 6.5
+
+        // 1. Default SpawnRing seat (-0.45 left, -0.32 down, +0.28 forward) puts board at z = -8.7 (only 0.07 m outside hexes, inside wall/board margin).
+        Vector3 southHead = new(0f, 6.5f, -11.5f);
+        Vector3 defaultSeat = new(-4.5f, 3.3f, -8.7f);
+        t.True(BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out float penDefault) && penDefault > 0.15f,
+            "default forward seat at 0.35m SpawnRing clearance overlaps expanded map/wall zone");
+        t.True(BoardPlacementPose.KeepClearOfScenarioMap(southHead, ref defaultSeat, mapCenter, mapHalf, scale, out _),
+            "KeepClearOfScenarioMap adjusts overlapping default spawn seat");
+        t.True(!BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out _),
+            "adjusted default spawn seat is strictly clear of map and walls");
+        float southReach = new Vector2(defaultSeat.x - southHead.x, defaultSeat.z - southHead.z).magnitude / scale;
+        t.True(southReach >= 0.38f && southReach <= 0.70f,
+            $"adjusted seat stays within comfortable reach ({southReach:F2}m)");
+        t.True(defaultSeat.z > southHead.z - 0.6f, "adjusted seat is not pushed behind the player");
+
+        // 2. Player looked 35° left during load -> candidate lands deep inside the hexes (-2.1, 3.3, -6.7).
+        Vector3 obliqueSeat = new(-2.1f, 3.3f, -6.7f);
+        t.True(BoardPlacementPose.KeepClearOfScenarioMap(southHead, ref obliqueSeat, mapCenter, mapHalf, scale, out _),
+            "oblique head-yaw spawn deep inside hexes is pulled out");
+        t.True(!BoardPlacementPose.IsInsideScenarioMap(obliqueSeat, mapCenter, mapHalf, scale, out _),
+            "oblique spawn clears map footprint");
+        float obliqueReach = new Vector2(obliqueSeat.x - southHead.x, obliqueSeat.z - southHead.z).magnitude / scale;
+        t.True(obliqueReach >= 0.37f && obliqueReach <= 0.75f,
+            $"oblique pull-out preserves comfortable side reach instead of landing in face ({obliqueReach:F2}m)");
+
+        // 3. West-side seat with head looking straight sideways (candidate directly inside map at x=-6.0, z=0).
+        Vector3 westHead = new(-13.5f, 6.5f, 0f);
+        Vector3 westSeat = new(-6.0f, 3.3f, 0f);
+        t.True(BoardPlacementPose.KeepClearOfScenarioMap(westHead, ref westSeat, mapCenter, mapHalf, scale, out _),
+            "west-side in-map candidate clears map");
+        t.True(!BoardPlacementPose.IsInsideScenarioMap(westSeat, mapCenter, mapHalf, scale, out _),
+            "west-side adjusted seat is outside expanded X boundary");
+        t.True(westSeat.x <= -(mapHalf.x + BoardPlacementPose.DefaultWallMarginWorld + BoardPlacementPose.DefaultBoardClearanceMeters * scale) + 1e-4f,
+            "west-side board exits onto player's own west side (never across the map)");
+
+        // 4. Already clear seat (outside footprint or above wall height) is untouched.
+        Vector3 clearOutside = new(-4.5f, 3.3f, -11.5f);
+        Vector3 clearBefore = clearOutside;
+        t.True(!BoardPlacementPose.KeepClearOfScenarioMap(southHead, ref clearOutside, mapCenter, mapHalf, scale, out _),
+            "already-clear seat outside map is untouched");
+        t.Equal(clearBefore, clearOutside, "untouched seat keeps exact coordinates");
+        Vector3 clearAbove = new(0f, 7.0f, 0f);
+        t.True(!BoardPlacementPose.IsInsideScenarioMap(clearAbove, mapCenter, mapHalf, scale, out _),
+            "board floating above wall clearance height is already clear");
+
+        // 5. Head hovering over the map (pre-SpawnRing board-blind fallback, head y=3.0, board y=-0.2 underground): lifts cleanly above floor/walls.
+        Vector3 overMapHead = new(0f, 6.5f, 0f);
+        Vector3 undergroundBoard = new(-2.5f, -0.2f, 1.5f);
+        t.True(BoardPlacementPose.KeepClearOfScenarioMap(overMapHead, ref undergroundBoard, mapCenter, mapHalf, scale, out _),
+            "over-map underground spawn triggers vertical clearance fallback");
+        t.True(undergroundBoard.y >= mapCenter.y + BoardPlacementPose.DefaultScenarioWallTopWorld + BoardPlacementPose.DefaultBoardBottomMeters * scale - 1e-3f
+            || undergroundBoard.y >= overMapHead.y + 0.08f * scale - 1e-3f,
+            $"over-map fallback lifts board cleanly above walls/floor (y={undergroundBoard.y:F2})");
     }
 
     private static RigPose Pose(float x, float y, float z) => new()

@@ -291,10 +291,10 @@ internal static class HandFanRowsVectors
         Near(t, NetProtocol.BoardTuneAngle(negPitch, 0, negPitch.Length, NetProtocol.TuneFanPitchDegrees, 12f), -18f,
             "negative pitch -18.0° decodes exact from signed int16 0xF8F8");
 
-        // Absent fields resolve to FrosthavenVR shipped defaults (12°, false, 7, 0.12, 1.0).
+        // Absent fields resolve to shipped defaults (12°, true, 5, 0.12, 1.0).
         Near(t, NetProtocol.BoardTuneAngle(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanPitchDegrees, 12f), 12f, "absent pitch defaults to 12°");
-        t.Equal(0, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowsEnabledOn, 0), "absent rows defaults to false");
-        t.Equal(7, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanCardsPerRow, 7), "absent cards-per-row defaults to 7");
+        t.Equal(1, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowsEnabledOn, 1), "absent rows defaults to true");
+        t.Equal(5, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanCardsPerRow, 5), "absent cards-per-row defaults to 5");
         Near(t, NetProtocol.BoardTuneFactor(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowGap, 0.12f), 0.12f, "absent row-gap defaults to 0.12");
         Near(t, NetProtocol.BoardTuneFactor(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowSpread, 1.0f), 1.0f, "absent row-spread defaults to 1.0");
 

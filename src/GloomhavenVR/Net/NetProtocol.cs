@@ -655,7 +655,7 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 782;
+    public const ushort ModBuild = 783;
 
     // ModBuild781 — FrosthavenVR multi-row hand fan, choreography, insertion outline overlay,
     //   pitch angle & curated VR Options parity (with defaults & Record 28 multiplayer sync):

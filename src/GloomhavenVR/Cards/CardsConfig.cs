@@ -2000,7 +2000,7 @@ internal static class CardsConfig
 
     internal static HandFanRows.Options FanRowOptions()
     {
-        bool rowsOn = FanRowsEnabled != null && FanRowsEnabled.Value;
+        bool rowsOn = FanRowsEnabled != null ? FanRowsEnabled.Value : Defaults.FanRowsEnabled;
         int perRow = rowsOn ? Mathf.Clamp(FanCardsPerRow != null ? FanCardsPerRow.Value : Defaults.FanCardsPerRow, 2, 20) : 0;
         float rowGap = Mathf.Clamp(FanRowGap != null ? FanRowGap.Value : Defaults.FanRowGap, 0f, 0.8f);
         float rowSpread = Mathf.Clamp(FanRowSpread != null ? FanRowSpread.Value : Defaults.FanRowSpread, 0.7f, 1.5f);

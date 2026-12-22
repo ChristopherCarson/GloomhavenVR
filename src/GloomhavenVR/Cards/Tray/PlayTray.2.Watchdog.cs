@@ -1393,6 +1393,7 @@ internal sealed partial class PlayTray
     /// the pose the board carries into a new scenario was authored in the previous one.</summary>
     private bool _arrivalHaveVersion;
     private int _arrivalVersion;
+    private bool _arrivalFootprintSeen;
 
     /// <summary>Verdicts and corrections spent this arrival — both printed on every line, so
     /// "the guard never ran" and "the guard ran and found nothing" are different readings.</summary>
@@ -1407,8 +1408,33 @@ internal sealed partial class PlayTray
         _arrivalPendingSeen = false;
         _arrivalHaveVersion = false;
         _arrivalVersion = 0;
+        _arrivalFootprintSeen = false;
         _arrivalChecks = 0;
         _arrivalCorrections = 0;
+    }
+
+    private static bool TryGetScenarioMapFootprint(out SpawnRing.Footprint board)
+    {
+        board = default;
+        if (!CardsGameApi.InScenario)
+            return false;
+        CameraController? controller = CameraController.s_CameraController;
+        if (controller == null)
+            return false;
+        return SpawnRing.TryFootprint(controller.FocusPoint.y, out board);
+    }
+
+    private bool IsBoardInsideScenarioMap(Vector3 boardPos, float rigScale, out float penetrationMeters)
+    {
+        penetrationMeters = 0f;
+        if (!TryGetScenarioMapFootprint(out SpawnRing.Footprint scenarioMap))
+            return false;
+        float radiusMeters = TryGetApparentWidthPerScaleUnit(out float perUnit, out _, out _) && _root != null
+            ? Mathf.Clamp(perUnit * _root.localScale.x * 0.35f, 0.14f, 0.24f)
+            : BoardPlacementPose.DefaultBoardClearanceMeters;
+        return BoardPlacementPose.IsInsideScenarioMap(
+            boardPos, scenarioMap.Center, scenarioMap.OuterHalfWorld, rigScale,
+            out penetrationMeters, radiusMeters);
     }
 
     /// <summary>
@@ -1425,6 +1451,7 @@ internal sealed partial class PlayTray
         {
             _arrivalArmed = true;
             _arrivalHaveVersion = false;
+            _arrivalFootprintSeen = false;
             _arrivalChecks = 0;
             _arrivalCorrections = 0;
         }
@@ -1458,7 +1485,9 @@ internal sealed partial class PlayTray
 
         int version = VRRigDriver.RigPoseVersion;
         bool originChanged = !_arrivalHaveVersion || version != _arrivalVersion;
-        if (!originChanged)
+        bool footprintArrived = !_arrivalFootprintSeen && VRRigDriver.ScenarioArrivalPending
+                                && TryGetScenarioMapFootprint(out _);
+        if (!originChanged && !footprintArrived)
         {
             if (VRRigDriver.ScenarioArrivalPending)
                 return; // the arrival is still running and nothing has moved — nothing to say
@@ -1473,12 +1502,16 @@ internal sealed partial class PlayTray
 
         _arrivalHaveVersion = true;
         _arrivalVersion = version;
+        if (footprintArrived)
+            _arrivalFootprintSeen = true;
         EvaluateArrivalSeat(head, version,
                             _arrivalChecks == 0
                                 ? "the scenario arrival (first verdict — the board carries the pose "
                                   + "the PREVIOUS scenario left it at)"
-                                : "the rig moved the player (spawn-ring seat, its one correction, or "
-                                  + "the first-pose recenter)",
+                                : footprintArrived && !originChanged
+                                    ? "the scenario map tiles arrived (verifying the board sits clear of the map)"
+                                    : "the rig moved the player (spawn-ring seat, its one correction, or "
+                                      + "the first-pose recenter)",
                             mayCorrect: true);
         if (_arrivalChecks >= MaxArrivalChecks)
             _arrivalArmed = false;
@@ -1510,6 +1543,7 @@ internal sealed partial class PlayTray
 
         bool tooFar = outMeters > maxReach;
         bool behind = Mathf.Abs(bearing) > maxBearing;
+        bool insideMap = IsBoardInsideScenarioMap(_root.position, rigScale, out float mapPenMeters);
 
         // THE DIALS MUST NOT FIGHT EACH OTHER. The first seat is itself authored from
         // [Cards] Spawn{Side,Forward,Down}Meters, so a player who widens those past the guard's own
@@ -1523,7 +1557,7 @@ internal sealed partial class PlayTray
 
         string verdict;
         string after = string.Empty;
-        if (!tooFar && !behind)
+        if (!tooFar && !behind && !insideMap)
         {
             verdict = "BESIDE THE PLAYER — nothing to correct";
         }
@@ -1531,7 +1565,10 @@ internal sealed partial class PlayTray
         {
             string wrong = tooFar && behind ? "OUT OF REACH AND BEHIND THE PLAYER"
                          : tooFar ? "OUT OF REACH"
-                         : "BEHIND THE PLAYER";
+                         : behind ? "BEHIND THE PLAYER"
+                         : $"INSIDE THE SCENARIO MAP ({mapPenMeters:F2} m penetration)";
+            if (insideMap && (tooFar || behind))
+                wrong += $" AND INSIDE THE SCENARIO MAP ({mapPenMeters:F2} m penetration)";
             if (!mayCorrect)
             {
                 verdict = wrong + " — NOT corrected: " + stage + ", so this is a reading only. "
@@ -1539,7 +1576,7 @@ internal sealed partial class PlayTray
                         + "player, which is what keeps this out of the automatic recall the "
                         + "2026-08-03 ruling removed";
             }
-            else if (seatOutsideItsOwnBounds)
+            else if (!insideMap && seatOutsideItsOwnBounds)
             {
                 verdict = wrong + " — NOT corrected: the configured first seat is itself "
                         + $"{seatReach:F2} m out at {seatBearing:F0}deg ([Cards] Spawn"
