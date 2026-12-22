@@ -320,7 +320,11 @@ internal sealed class EmptyFanHint
         {
             Vector3 away = pos - head.transform.position;
             if (away.sqrMagnitude > 1e-6f)
-                _root.transform.rotation = Quaternion.LookRotation(away.normalized, Vector3.up);
+            {
+                float pitch = CardsConfig.FanPitchDegrees != null
+                    ? CardsConfig.FanPitchDegrees.Value : Defaults.FanPitchDegrees;
+                _root.transform.rotation = CardFan.FanReadingRotation(away, pitch);
+            }
         }
         return true;
     }

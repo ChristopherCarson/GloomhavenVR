@@ -24,16 +24,19 @@ namespace GloomhavenVR.Cards {
         internal VRHand? _hand;
         internal Transform? _root;
         internal GameObject? _overlay=new();
-        internal bool _followInit;
-        internal float _gazeBiasYaw, _gazeX, _layoutGazeX;
+        internal bool _followInit, _hasSmoothedHead, _hasActiveRowFlight, _hasActiveSplit;
+        internal float _gazeBiasYaw, _gazeX, _layoutGazeX, _openClock;
         internal float _closeElapsed=-1f, _openElapsed=-1f;
-        internal int _lastFanParamSig, _insertGap=-1;
+        internal int _lastFanParamSig, _insertGap=-1, _insertRow=-1, _animFrame=-1, _heldSlot=-1;
+        internal object? _candidateGap, _activeGap;
+        internal VRCard? _heldCard;
         internal readonly List<VRCard> _cards=new(){new VRCard()};
         internal int SwapFinishes, Relayouts, HoverClears;
         private void FinishSwap() => SwapFinishes++;
         private void Relayout(bool instant) => Relayouts++;
         private int FanParamSignature() => 1;
         private void ClearFingertipHover() => HoverClears++;
+        private void ResetMotionStates() { }
     }
     internal sealed partial class CardsDriver {
         private readonly CardFan _fan=new();

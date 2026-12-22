@@ -1117,12 +1117,25 @@ internal static partial class VROptionsTab
                         // THE card size — 49 read sites, the single most player-visible size
                         // dial in the whole [Cards] section (audit 01 NORMAL).
                         new("Cards", "CardWidth", "vr_o_cardwidth"),
-                        // "Karten-Geräusche" ([Cards] CardSoundsEnabled) stood here. It is on
-                        // Umgebung & Ton ▸ Ton since the 2026-08-22 audit, together with the only
-                        // other sound rows the mod has — see that section for the argument.
-                        // Ruling 6 (ONE everyday on/off for all five card/fan sounds) and rulings
-                        // 5/7 (the five STRINGS stay on Erweitert ▸ Karten & Fächer ▸ Klänge) are
-                        // both untouched; only the everyday door moved.
+                    },
+                },
+                new()
+                {
+                    LocKey = "vr_sec_handfan",
+                    Entries = new CuratedEntry[]
+                    {
+                        new("Cards", "FanPitchDegrees", ""),
+                        new("Cards", "FanRowsEnabled", ""),
+                        new("Cards", "FanCardsPerRow", ""),
+                        new("Cards", "FanRowGap", ""),
+                        new("Cards", "FanRowSpread", ""),
+                        new("Cards", "FanSideDepthCurve", ""),
+                        new("Cards", "FanCurveByFill", ""),
+                        new("Cards", "FanFlatCurvatureFactor", ""),
+                        new("Cards", "FanTiltFactor", ""),
+                        new("Cards", "FanCurvePower", ""),
+                        new("Cards", "FanCurveMinCards", ""),
+                        new("Cards", "FanMaxHandForCurve", ""),
                     },
                 },
                 new()

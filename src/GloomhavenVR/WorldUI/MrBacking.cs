@@ -298,6 +298,7 @@ internal static partial class MrBacking
     {
         public ConvertedPanel Panel = null!;
         public Transform? Plate;
+        public Renderer? PlateRenderer;
         public readonly MrBackingLayout Layout = new();
         public Rect Bounds;
         public float BackZ;
@@ -314,6 +315,7 @@ internal static partial class MrBacking
         public MrBackingMaterialise? Materialise;
         public Material? FadeMat;
         public bool Faded;
+        public bool Depthless;
         public Rect Shown;
 
         public bool ExtentNoted;
@@ -360,8 +362,15 @@ internal static partial class MrBacking
     private static readonly List<MaterialEntry> Materials = new(8);
 
     private static Material? _plateMat;
+    // Issue #31 (passthrough clipping on recessed MenuDepth windows): identical opaque Blend One Zero
+    // backing recipe with _ZWrite = 0, used exclusively on converted panels carrying active MenuDepth
+    // content (recessed heightfield artwork or behind-glass 3D characters). Keeping the plate at its
+    // 2 mm host plane avoids oblique-angle parallax gaps around the window rim while preventing its
+    // depth write from clipping recessed MenuDepth fragments back to the coplanar parchment plate.
+    private static Material? _depthlessPlateMat;
     private static Color _plateColor;
     private static bool _applied;      // MR backings currently on (transition edge for restore)
+    private static bool _captureHooked; // MenuDepthSources.BeforeAnyCapture sync subscription
     private static bool _loggedOn;     // change-dedup for the on/off log
 
     /// <summary>
@@ -503,6 +512,7 @@ internal static partial class MrBacking
         }
 
         EnsurePlateMaterial();
+        SetCaptureHook(true);
         TickLabels();
         TickPanels();
         TickSurfaces();
@@ -628,8 +638,12 @@ internal static partial class MrBacking
             if (!visible)
                 e.Plate.gameObject.SetActive(false);
             else
-                ApplyPlateAlpha(e.Plate.GetComponent<Renderer>(), ref e.FadeMat, ref e.Faded,
-                    owned ? GrabbableModal.GetMrBackingAlpha(e.Panel) : e.Visibility.AlphaNow);
+            {
+                e.Depthless = WantsDepthlessPlate(e, flushPending: true);
+                ApplyPlateAlpha(GetPanelPlateRenderer(e), ref e.FadeMat, ref e.Faded,
+                    owned ? GrabbableModal.GetMrBackingAlpha(e.Panel) : e.Visibility.AlphaNow,
+                    OpaquePlateMaterial(e));
+            }
         }
         for (int i = 0; i < Labels.Count; i++)
         {
@@ -733,13 +747,11 @@ internal static partial class MrBacking
     internal static void Shutdown()
     {
         RestoreAll();
+        SetCaptureHook(false);
         for (int i = 0; i < Labels.Count; i++)
             DestroyPlate(Labels[i].Plate, Labels[i].FadeMat);
         for (int i = 0; i < Panels.Count; i++)
-        {
-            if (Panels[i].Plate != null)
-                Object.Destroy(Panels[i].Plate!.gameObject); // panels never fade — no instance to drop
-        }
+            DestroyPlate(Panels[i].Plate, Panels[i].FadeMat);
         for (int i = 0; i < Surfaces.Count; i++)
             DestroyPlate(Surfaces[i].Plate, Surfaces[i].FadeMat);
         Labels.Clear();
@@ -751,6 +763,11 @@ internal static partial class MrBacking
         {
             Object.Destroy(_plateMat);
             _plateMat = null;
+        }
+        if (_depthlessPlateMat != null)
+        {
+            Object.Destroy(_depthlessPlateMat);
+            _depthlessPlateMat = null;
         }
     }
 
@@ -967,6 +984,7 @@ internal static partial class MrBacking
                 if (!visible)
                     continue;
                 entry.Plate = CreatePlate(host);
+                entry.PlateRenderer = entry.Plate.GetComponent<MeshRenderer>();
                 // Perspective (class doc, PLATE SORTING ORDER): ride the panel's own ladder slot.
                 // Offset 0 = the content's sortingOrder, where the plate's earlier renderQueue
                 // (2998 vs ~3000) draws it just UNDER its own content — and the slot itself puts
@@ -974,7 +992,7 @@ internal static partial class MrBacking
                 // paint through this plate. Re-stamped by ApplyPanelOrder on every ladder resort;
                 // the follower entry self-prunes when the plate is destroyed.
                 CanvasConversion.RegisterOrderFollower(
-                    panel, entry.Plate.GetComponent<MeshRenderer>(), 0);
+                    panel, (MeshRenderer)entry.PlateRenderer, 0);
             }
             if (entry.Plate.gameObject.activeSelf != visible)
                 entry.Plate.gameObject.SetActive(visible);
@@ -984,8 +1002,10 @@ internal static partial class MrBacking
             Fit(entry.Plate, host, shown.size, shown.center);
             SeatBehindContent(entry.Plate, owned ? 0f : entry.BackZ);
             entry.Shown = shown;
+            entry.Depthless = WantsDepthlessPlate(entry, flushPending: true);
             float alpha = owned ? GrabbableModal.GetMrBackingAlpha(panel) : entry.Visibility.AlphaNow;
-            ApplyPlateAlpha(entry.Plate.GetComponent<Renderer>(), ref entry.FadeMat, ref entry.Faded, alpha);
+            ApplyPlateAlpha(GetPanelPlateRenderer(entry), ref entry.FadeMat, ref entry.Faded, alpha,
+                OpaquePlateMaterial(entry));
         }
     }
 
@@ -1162,10 +1182,11 @@ internal static partial class MrBacking
                 Object.Destroy(Panels[i].FadeMat);
             Panels[i].FadeMat = null;
             Panels[i].Faded = false;
+            Panels[i].Depthless = false;
             Panels[i].Visibility.Reset();
             if (Panels[i].Plate != null)
             {
-                Panels[i].Plate!.GetComponent<Renderer>().sharedMaterial = _plateMat;
+                GetPanelPlateRenderer(Panels[i])!.sharedMaterial = _plateMat;
                 Panels[i].Plate!.gameObject.SetActive(false);
             }
         }
@@ -1219,6 +1240,7 @@ internal static partial class MrBacking
         }
         bool wasApplied = _applied;
         _applied = false;
+        SetCaptureHook(false);
         if (wasApplied && _loggedOn)
         {
             _loggedOn = false;
@@ -1317,16 +1339,17 @@ internal static partial class MrBacking
     /// destroyed with the plate by <see cref="DestroyPlate"/>.</para>
     /// </summary>
     private static void ApplyPlateAlpha(Renderer? plate, ref Material? fadeMat, ref bool faded,
-                                        float alpha)
+                                        float alpha, Material? opaqueMat = null)
     {
         if (plate == null)
             return;
+        Material? targetOpaque = opaqueMat ?? _plateMat;
         if (alpha >= PlateOpaqueAlpha)
         {
-            if (!faded)
-                return; // the overwhelmingly common path: nothing to do, nothing allocated
-            faded = false;
-            plate.sharedMaterial = _plateMat; // back to the shared opaque plate, depth write and all
+            if (faded)
+                faded = false;
+            if (plate.sharedMaterial != targetOpaque)
+                plate.sharedMaterial = targetOpaque; // shared opaque plate (depth-writing or depthless for MenuDepth)
             return;
         }
         fadeMat ??= CreateFadeMaterial();
@@ -1334,10 +1357,95 @@ internal static partial class MrBacking
         wanted.a = alpha;
         if (fadeMat.color != wanted)
             fadeMat.color = wanted;
-        if (!faded)
+        if (!faded || plate.sharedMaterial != fadeMat)
         {
             faded = true;
             plate.sharedMaterial = fadeMat;
+        }
+    }
+
+    private static Renderer? GetPanelPlateRenderer(PanelEntry entry)
+    {
+        if (entry.Plate == null)
+            return null;
+        if (entry.PlateRenderer == null)
+            entry.PlateRenderer = entry.Plate.GetComponent<Renderer>();
+        return entry.PlateRenderer;
+    }
+
+    private static bool WantsDepthlessPlate(PanelEntry entry, bool flushPending)
+    {
+        RectTransform? host = entry.Panel.HostRect;
+        if (host == null)
+            return false;
+        return flushPending
+            ? MenuDepth.MenuDepthSources.HasContent(host)
+            : MenuDepth.MenuDepthSources.HasRegisteredContent(host);
+    }
+
+    private static Material? OpaquePlateMaterial(PanelEntry entry) =>
+        entry.Depthless ? EnsureDepthlessPlateMaterial() : _plateMat;
+
+    /// <summary>Creates the shared depthless opaque plate material for panels carrying recessed
+    /// MenuDepth content (Issue #31): identical Overlay shader, color, queue, Blend One Zero and
+    /// LEqual depth test as <see cref="_plateMat"/>, with only <c>_ZWrite = 0</c>.</summary>
+    private static Material? EnsureDepthlessPlateMaterial()
+    {
+        if (_plateMat == null)
+            EnsurePlateMaterial();
+        if (_depthlessPlateMat != null)
+            return _depthlessPlateMat;
+        if (_plateMat == null)
+            return null;
+        _depthlessPlateMat = CreateOpaquePlateMaterial(_plateColor, writeDepth: false);
+        return _depthlessPlateMat;
+    }
+
+    private static Material CreateOpaquePlateMaterial(Color color, bool writeDepth)
+    {
+        Material m = WorldUIAssets.CreateFlatMaterial(color, overlay: true);
+        if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", writeDepth ? 1 : 0);
+        if (m.HasProperty("_ZTest")) m.SetInt("_ZTest", 4);     // LEqual — hands/board still win
+        if (m.HasProperty("_Cull")) m.SetInt("_Cull", 0);       // readable back side too
+        if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", 1); // One  ┐ colour = src
+        if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", 0); // Zero ┘ (opaque)
+        m.renderQueue = PlateQueue;
+        return m;
+    }
+
+    private static void SetCaptureHook(bool hooked)
+    {
+        if (_captureHooked == hooked)
+            return;
+        _captureHooked = hooked;
+        if (hooked)
+            MenuDepth.MenuDepthSources.BeforeAnyCapture += SyncMenuDepthPlateMaterials;
+        else
+            MenuDepth.MenuDepthSources.BeforeAnyCapture -= SyncMenuDepthPlateMaterials;
+    }
+
+    /// <summary>Pre-capture sync invoked right after <see cref="MenuDepth.MenuDepthSources"/>
+    /// flushes pending async content and before offscreen HeadRaster or direct eye rendering.
+    /// Ensures late-arriving story/event artwork never renders a single frame over a depth-writing
+    /// MR backing plate.</summary>
+    private static void SyncMenuDepthPlateMaterials()
+    {
+        if (!_applied || Panels.Count == 0)
+            return;
+        for (int i = 0; i < Panels.Count; i++)
+        {
+            PanelEntry entry = Panels[i];
+            if (entry.Plate == null || !entry.Plate.gameObject.activeSelf
+                || entry.Animation.Active || entry.Faded)
+                continue;
+            Renderer? renderer = GetPanelPlateRenderer(entry);
+            if (renderer == null)
+                continue;
+            bool depthless = WantsDepthlessPlate(entry, flushPending: false);
+            entry.Depthless = depthless;
+            Material? wanted = depthless ? EnsureDepthlessPlateMaterial() : _plateMat;
+            if (wanted != null && renderer.sharedMaterial != wanted)
+                renderer.sharedMaterial = wanted;
         }
     }
 
@@ -1405,13 +1513,7 @@ internal static partial class MrBacking
 
         if (_plateMat == null)
         {
-            _plateMat = WorldUIAssets.CreateFlatMaterial(wanted, overlay: true);
-            if (_plateMat.HasProperty("_ZWrite")) _plateMat.SetInt("_ZWrite", 1);   // occlude what's behind
-            if (_plateMat.HasProperty("_ZTest")) _plateMat.SetInt("_ZTest", 4);     // LEqual — hands/board still win
-            if (_plateMat.HasProperty("_Cull")) _plateMat.SetInt("_Cull", 0);       // readable back side too
-            if (_plateMat.HasProperty("_SrcBlend")) _plateMat.SetInt("_SrcBlend", 1); // One  ┐ colour = src
-            if (_plateMat.HasProperty("_DstBlend")) _plateMat.SetInt("_DstBlend", 0); // Zero ┘ (opaque)
-            _plateMat.renderQueue = PlateQueue;
+            _plateMat = CreateOpaquePlateMaterial(wanted, writeDepth: true);
             _plateColor = wanted;
             return;
         }
@@ -1419,6 +1521,8 @@ internal static partial class MrBacking
         {
             _plateColor = wanted;
             _plateMat.color = wanted;
+            if (_depthlessPlateMat != null)
+                _depthlessPlateMat.color = wanted;
             VRLog.Info("WorldUI", $"MR backings: key color moved near the plate neutral — plate " +
                                   $"re-tinted to RGBA {wanted.r:0.##},{wanted.g:0.##},{wanted.b:0.##},1 " +
                                   "so it can never be chroma-keyed away.");

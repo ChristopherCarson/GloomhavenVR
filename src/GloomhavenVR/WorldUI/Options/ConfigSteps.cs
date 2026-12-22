@@ -203,6 +203,10 @@ internal static class ConfigSteps
         // ---- Brett & Karten ---------------------------------------------------------------
         ["Cards/TrayScale"] = 0.05d,             // 5 % of the board size
         ["Cards/InspectScale"] = 0.05d,          // 5 % of the close-up size
+        // FrosthavenVR multi-row hand fan steps: FanRowGap is a fraction of card height (0..0.8),
+        // not a millimetre offset; FanRowSpread is a horizontal spacing multiplier (0.7..1.5).
+        ["Cards/FanRowGap"] = 0.005d,
+        ["Cards/FanRowSpread"] = 0.02d,
         // [Cards] CardWidth HAD A WRITTEN-DOWN 0.005 HERE and it is gone, because the reason it was
         // written down has become the rule. Its argument was "the shipped width is 6.35 cm, so the
         // metre rule's full centimetre would cross a sixth of the card in one press" — i.e. it was

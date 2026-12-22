@@ -3094,6 +3094,7 @@ internal static partial class ModalFallback
         //     frame and never after it. Runs directly after 5b so a window whose scale was
         //     re-derived THIS tick is re-placed in the same tick (one-shot, see TickPoseRePlace).
         TickPoseRePlace();
+        TickAutoOpenSceneFloor();
         TickWindowRoomMaking();
         TickStoryRecovery(Time.unscaledTime);
 

@@ -170,8 +170,12 @@ public static class InteractionProgram
         Check(Vector3.Distance(standing.HostGo.transform.position, standingPosition) < .0001f,
             "session start publishes the existing host pose without a new gaze spawn");
         CapturedReferenceParity();
+        AutoOpenSceneFloorCases();
         yield return null;
     }
+
+    private static float HorizontalDistance(Vector3 a, Vector3 b) =>
+        Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
 
     private static void SpawnDistanceParity()
     {
@@ -185,7 +189,7 @@ public static class InteractionProgram
         foreach (SharedWindowKind kind in new[] { SharedWindowKind.ScenarioStory, SharedWindowKind.MapStory,
             SharedWindowKind.QuestConfirm, SharedWindowKind.Encounter, SharedWindowKind.RewardShowcase })
         foreach (float pitch in new[] { 0f, 68f, 90f, -45f })
-        foreach (int table in new[] { 0, 1, 2 })
+        foreach (int table in new[] { 0, 1, 2, 3 })
         {
             Vector3 first = default; Quaternion firstRotation = default; bool haveFirst = false;
             foreach (float zoom in new[] { .25f, 7.22f, 23.39f, 100f, 900f })
@@ -194,21 +198,28 @@ public static class InteractionProgram
                 GloomhavenVR.WorldUI.MapRoom.MapRoomDriver.Scale = 198.12f;
                 head.transform.SetPositionAndRotation(eye, Quaternion.Euler(pitch, 61, 9));
                 Vector3 originalForward = head.transform.forward;
-                CameraController.s_CameraController = table == 0 ? null! : new CameraController
-                    { FocusPoint = new Vector3(0, table == 1 ? eye.y - 1 : eye.y + 20, 0) };
-                VRModeStateMachine.TableInFrontOfPlayer = table != 0;
                 var panel = Panel(new Vector2(512, 689), kind); panel.RevealPending = true;
                 var grab = Build(panel, zoom, zoom < 10 ? .5f : 2.5f);
                 ModalFallback.Register(panel, grab);
                 float reference = grab.SharedReferenceWorldScale;
+                float tableY = table == 1 ? eye.y - 1f : table == 2 ? eye.y + 20f : eye.y - 100f * reference;
+                CameraController.s_CameraController = table == 0 ? null! : new CameraController
+                    { FocusPoint = new Vector3(0, tableY, 0) };
+                VRModeStateMachine.TableInFrontOfPlayer = table != 0;
                 Check(ModalFallback.ComputeHost(panel, false, out Vector3 position, out Quaternion rotation,
                     out float scale), "shared author produces a physical spawn in every map and table context");
+                float expectedFloorY = table == 0 ? float.NegativeInfinity
+                    : tableY + 1f + GrabBarLayout.BottomClearance(1f, reference);
+                float expectedY = Mathf.Max(eye.y, expectedFloorY);
                 Check(Close(scale, reference)
-                    && Mathf.Abs(Vector3.Distance(position, eye) - ModalFallback.ExpectedDistance * reference) < .001f,
+                    && Mathf.Abs(HorizontalDistance(position, eye) - ModalFallback.ExpectedDistance * reference) < .001f
+                    && (table == 0 || table == 3
+                        ? Mathf.Abs(Vector3.Distance(position, eye) - ModalFallback.ExpectedDistance * reference) < .001f
+                        : true),
                     "shared opening distance uses its captured reference independent of host live and saved zoom");
-                Check(Mathf.Abs(position.y - eye.y) < .001f
+                Check(Mathf.Abs(position.y - expectedY) < .001f
                     && Vector3.Dot(rotation * Vector3.up, Vector3.up) > .9999f,
-                    "shared downward and near-table spawn remains at eye level with yaw-only facing");
+                    "shared downward and near-table spawn stays at eye level when clear and above scene height when low, with yaw-only facing");
                 if (haveFirst)
                     Check(Vector3.Distance(position, first) < .001f && Quaternion.Angle(rotation, firstRotation) < .01f,
                         "the same host head and gaze produces identical absolute shared spawn across every zoom");
@@ -219,9 +230,14 @@ public static class InteractionProgram
                 GloomhavenVR.WorldUI.MapRoom.MapRoomDriver.Active = !map;
                 GloomhavenVR.WorldUI.MapRoom.MapRoomDriver.Scale = 600f;
                 head.transform.SetPositionAndRotation(new Vector3(-40, 88, 19), Quaternion.Euler(-35, 212, -12));
+                Vector2 replayHalf = new(5, 80);
+                float expectedReplayY = table == 0 ? eye.y
+                    : Mathf.Max(eye.y, tableY + replayHalf.y + GrabBarLayout.BottomClearance(replayHalf.y, reference));
                 Check(ModalFallback.ComputeHost(panel, true, out Vector3 replay, out Quaternion replayRotation,
-                    out float replayScale, new Vector2(5, 80)) && Close(replayScale, reference)
-                    && Vector3.Distance(replay, position) < .001f && Quaternion.Angle(replayRotation, rotation) < .01f,
+                    out float replayScale, replayHalf) && Close(replayScale, reference)
+                    && HorizontalDistance(replay, position) < .001f
+                    && Mathf.Abs(replay.y - expectedReplayY) < .001f
+                    && Quaternion.Angle(replayRotation, rotation) < .01f,
                     "shared final-fit replay keeps original head and captured reference through zoom and map changes");
                 Check(ModalFallback.ComputeWithPrivateReplay(panel, eye, originalForward, zoom,
                     out Vector3 repaired, out Quaternion repairedRotation, out float repairedScale)
@@ -234,7 +250,7 @@ public static class InteractionProgram
                     Check(ModalFallback.ClampTableTerms(eye, originalForward, ref raw, reference,
                         Vector2.one, out float floor, out bool capWon)
                         && Close(floor, CameraController.s_CameraController!.FocusPoint.y + .30f * reference + 1)
-                        && capWon && Vector3.Distance(raw, position) < .001f,
+                        && (table == 3 ? !capWon : capWon) && Vector3.Distance(raw, position) < .001f,
                         "real shared table clamp reads the fixed reference and preserves the requested eye-level distance");
                 }
             }
@@ -456,5 +472,124 @@ public static class InteractionProgram
         Check(Close(SharedWindowSize.ReferenceWorldScale, 12f), "late native initialization can fill an unavailable original reference");
         ResetNativeReference();
         UnityGameEditorRuntime.s_TileSize = new Vector3(1.8f, 0, 1);
+    }
+
+    // Issue #32 regression: auto-opened windows keep their bottom edge (e.g. Victory's Continue
+    // button) and grab bar at or above the current scene height, while deliberate user drags below
+    // the scene remain untouched and ModBuild 351 comfort holds at ordinary eye heights.
+    private static void AutoOpenSceneFloorCases()
+    {
+        float scale = 12f;
+        float boardY = 0f;
+        CameraController.s_CameraController = new CameraController { FocusPoint = new Vector3(0, boardY, 0) };
+        VRModeStateMachine.TableInFrontOfPlayer = true;
+        GloomhavenVR.WorldUI.MapRoom.MapRoomDriver.Active = false;
+        SharedWindows.Online = false;
+        PanelLayout.WorldScale = scale;
+        WorldUIConfig.CanvasScaleMm.Value = 1f;
+
+        // 1. Tall Victory (ResultsPanel) auto-opening while player eye sits at StandingEyeHeightMeters (0.30 m).
+        Vector3 lowEye = new(0f, boardY + 0.30f * scale, -10f);
+        Vector3 fwd = Vector3.forward;
+        Vector2 victoryHalf = new(0.60f * scale, 0.42f * scale);
+        Vector3 victoryPos = lowEye + fwd * (ModalFallback.ExpectedDistance * scale);
+        float expectedBarDrop = (GrabBarLayout.BarGapMeters + GrabBarLayout.BarRadius * GloomhavenVR.Core.GrabBarMesh.DomeRadius) * scale;
+        Check(ModalFallback.ClampHeightDecision(lowEye, fwd, ref victoryPos, scale, victoryHalf,
+            centreAtEyeLevel: true, out _, out float sceneFloorY, out bool eyeCapWon, out bool sceneFloorWon)
+            && eyeCapWon && sceneFloorWon,
+            "auto-opened Victory window invokes the hard scene floor when eye height would sink it below the scene");
+        Check(victoryPos.y - victoryHalf.y >= boardY - .001f,
+            "auto-opened Victory bottom edge (Continue button) stays at or above the scene height");
+        Check(victoryPos.y - victoryHalf.y - expectedBarDrop >= boardY - .001f
+            && Mathf.Abs(sceneFloorY - (boardY + victoryHalf.y + expectedBarDrop)) < .001f,
+            "auto-opened Victory window control bar stays at or above the scene height");
+
+        // 2. ModBuild 351 comfort preservation: tall ESC menu at comfortable vantage height (0.65 m above board)
+        //    whose bottom + bar already clear boardY stays centered at eye level rather than rising overhead.
+        Vector3 comfortableEye = new(0f, boardY + 0.65f * scale, -10f);
+        Vector2 escHalf = new(0.45f * scale, 0.57f * scale);
+        Vector3 escPos = comfortableEye + fwd * (ModalFallback.ExpectedDistance * scale);
+        Check(ModalFallback.ClampHeightDecision(comfortableEye, fwd, ref escPos, scale, escHalf,
+            centreAtEyeLevel: true, out _, out _, out bool escEyeCapWon, out bool escSceneFloorWon)
+            && escEyeCapWon && !escSceneFloorWon && Mathf.Abs(escPos.y - comfortableEye.y) < .001f,
+            "comfortable eye height preserves ModBuild 351 eye-level centering when bottom and control bar already clear the scene");
+
+        // 3. Tutorial level-message window auto-opening while looking steeply down (65 deg) at the board.
+        Vector3 steepFwd = (Quaternion.Euler(65f, 0f, 0f) * Vector3.forward).normalized;
+        Vector2 tutHalf = new(0.32f * scale, 0.24f * scale);
+        float tutBarDrop = GrabBarLayout.BottomClearance(tutHalf.y, scale);
+        Vector3 tutPos = lowEye + steepFwd * (0.95f * scale);
+        ModalFallback.RunTutorialViewCone(lowEye, steepFwd, tutHalf, scale, ref tutPos);
+        Check(tutPos.y - tutHalf.y - tutBarDrop >= boardY - .001f,
+            "tutorial view-cone rotation never pushes an auto-opened window bottom or control bar below the scene");
+
+        // 4. Late post-reveal downward content growth (Victory delayed stats + Continue button reveal).
+        ModalFallback.ClearRegistered();
+        var victoryPanel = Panel(new Vector2(800, 240), SharedWindowKind.None);
+        victoryPanel.RevealPending = false;
+        victoryPanel.FitAppliedGeneration = 1;
+        float extraScale = 0.75f;
+        var victoryGrab = Build(victoryPanel, scale, 1f);
+        victoryGrab.SetExtraScale(extraScale);
+        Vector3 initialAutoPos = new(2f, boardY + 0.24f * scale, 5f);
+        Quaternion initialAutoRot = Quaternion.Euler(0, 30, 0);
+        victoryGrab.SnapFrameTo(initialAutoPos, initialAutoRot);
+        ModalFallback.Register(victoryPanel, victoryGrab, extraScale: extraScale);
+        ModalFallback.RunAutoOpenSceneFloor();
+        Check(Mathf.Abs(victoryGrab.Frame.position.y - initialAutoPos.y) < .001f,
+            "short initial Victory header already above the scene is left untouched");
+
+        // Simulate delayed statsPanel + buttonsContainer activation growing the host to 980 px tall.
+        victoryPanel.HostRect.sizeDelta = new Vector2(1200, 980);
+        victoryPanel.FitAppliedGeneration = 2;
+        ModalFallback.RunAutoOpenSceneFloor();
+        float grownHalfY = 980f * 0.5f * 0.001f * scale * extraScale;
+        float grownBarDrop = GrabBarLayout.BottomClearance(grownHalfY, scale);
+        Check(victoryGrab.Frame.position.y - grownHalfY - grownBarDrop >= boardY - .002f
+            && Mathf.Abs(victoryGrab.Frame.position.x - initialAutoPos.x) < .001f
+            && Mathf.Abs(victoryGrab.Frame.position.z - initialAutoPos.z) < .001f,
+            "unmoved Victory window expanding downward after reveal lifts only Y to keep Continue and control bar above the scene");
+
+        // 5. Deliberate user drag below the scene must be respected verbatim, even across later fit updates.
+        Vector3 userBelowScene = new(2f, boardY - 0.50f * scale, 5f);
+        victoryGrab.UserMoved = true;
+        victoryGrab.SnapFrameTo(userBelowScene, initialAutoRot);
+        victoryPanel.FitAppliedGeneration = 3;
+        ModalFallback.RunAutoOpenSceneFloor();
+        Check(Vector3.Distance(victoryGrab.Frame.position, userBelowScene) < .001f,
+            "a window deliberately dragged below the scene by the user is never lifted back up");
+
+        // 6. User-moved tutorial chain pose below the scene is also respected verbatim.
+        var chainPanel = Panel(new Vector2(800, 900), SharedWindowKind.None);
+        chainPanel.RevealPending = false;
+        chainPanel.FitAppliedGeneration = 1;
+        var chainGrab = Build(chainPanel, scale, 1f);
+        chainGrab.SetExtraScale(extraScale);
+        chainGrab.SnapFrameTo(userBelowScene, initialAutoRot);
+        ModalFallback.Register(chainPanel, chainGrab, extraScale: extraScale, openedFromUserChain: true);
+        ModalFallback.RunAutoOpenSceneFloor();
+        Check(Vector3.Distance(chainGrab.Frame.position, userBelowScene) < .001f,
+            "a tutorial window opened on a user-placed chain pose below the scene is never lifted");
+
+        // 7. Scenario dungeon room (Build 780 live Virtual HMD catch): standing dungeon walls rise
+        // ~3.4-4.2 wu above FocusPoint.y even when zoomed in (scale=6.0 -> 0.30*scale=1.8 wu < 4.2 wu).
+        VRModeStateMachine.ScenarioBoardExists = true;
+        foreach (float scenScale in new[] { 11.32f, 6.0f, 20.0f })
+        {
+            float expectedSceneTop = boardY + Mathf.Max(0.30f * scenScale, 4.2f);
+            Vector2 scenHalf = new(0.55f * scenScale, 0.32f * scenScale);
+            float scenBarDrop = GrabBarLayout.BottomClearance(scenHalf.y, scenScale);
+            Vector3 scenEye = new(0f, boardY + 0.30f * scenScale, 0f);
+            Vector3 scenPos = scenEye + Vector3.forward * (1.40f * scenScale);
+            ModalFallback.ClampHeightDecision(scenEye, Vector3.forward, ref scenPos, scenScale, scenHalf,
+                centreAtEyeLevel: true, out _, out _, out _, out bool scenFloorWon);
+            Check(scenFloorWon && scenPos.y - scenHalf.y - scenBarDrop >= expectedSceneTop - .002f,
+                "scenario auto-opened Victory window bottom and control bar clear standing dungeon wall height even when zoomed in");
+        }
+        VRModeStateMachine.ScenarioBoardExists = false;
+
+        ModalFallback.ClearRegistered();
+        CameraController.s_CameraController = null!;
+        VRModeStateMachine.TableInFrontOfPlayer = false;
     }
 }

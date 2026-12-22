@@ -117,6 +117,17 @@ internal static partial class ModalFallback
     /// </summary>
     private const float BoardTopClearanceMeters = 0.30f;
 
+    /// <summary>
+    /// Issue #32 (live Virtual HMD verification on Build 779): standing scenario dungeon/fort/forest
+    /// walls and pillars rise ~3.3–4.2 world units above <see cref="TryGetBoardPlaneY"/> (the floor
+    /// plane under the hexes). Clamping only against the bare floor plane still left an auto-opened
+    /// Victory window's Continue button and grab bar buried behind the stone room walls. Taking the
+    /// max of <see cref="BoardTopClearanceMeters"/> × scale and this world-unit ceiling keeps every
+    /// auto-opened window bottom and control bar above the actual room geometry across all zoom
+    /// scales without affecting map-table heights or user-moved windows.
+    /// </summary>
+    private const float ScenarioWallTopWu = 4.2f;
+
     /// <summary>Request B: the board floor / overlap raise never lifts a window above eye level +
     /// this margin — still BELOW the top of the head, so the window stays in comfortable view and
     /// is never pushed overhead. A little headroom (was 0.05 m) lets a tall window rise far enough
@@ -261,6 +272,61 @@ internal static partial class ModalFallback
     }
 
     /// <summary>
+    /// Issue #32: world Y of the current scene's visible top surface that auto-opening windows must
+    /// clear with their bottom edge and grab bar. On the 3D map room this is the measured parchment
+    /// table top; in a 3D scenario it clears both the standing room walls/pillars
+    /// (<see cref="ScenarioWallTopWu"/>) and the real-meter tabletop prop clearance
+    /// (<see cref="BoardTopClearanceMeters"/> × scale) so Victory's Continue button and grab bar
+    /// never open buried inside stone room walls.
+    /// </summary>
+    private static bool TryGetSceneHeightY(float scale, out float sceneY)
+    {
+        if (TryMapTableTopWorldY(out float tableTopY, out _))
+        {
+            sceneY = tableTopY;
+            return true;
+        }
+        if (TryGetBoardPlaneY(out float boardY))
+        {
+            float safeScale = scale > 0.0001f ? scale : 1f;
+            sceneY = VRModeStateMachine.ScenarioBoardExists
+                ? boardY + Mathf.Max(BoardTopClearanceMeters * safeScale, ScenarioWallTopWu)
+                : boardY;
+            return true;
+        }
+        sceneY = 0f;
+        return false;
+    }
+
+    /// <summary>
+    /// Issue #32: minimum world Y for an auto-opening window's CENTRE so neither the window's own
+    /// bottom edge (e.g. Victory's Continue button) nor its grab bar hangs below the current scene
+    /// height <paramref name="sceneY"/>. Purely spawn / auto-open: never overrides a deliberate
+    /// player drag.
+    /// </summary>
+    private static float SceneBottomFloorY(float sceneY, float halfHeight, float scale,
+        bool includeGrabBar = true) =>
+        sceneY + Mathf.Max(halfHeight, 0f)
+        + (includeGrabBar ? GrabBarLayout.BottomClearance(halfHeight, scale) : 0f);
+
+    /// <summary>
+    /// Issue #32 helper for dedicated auto-opening surfaces (confirmation dialogs, video, non-user
+    /// tutorial chains, story recovery): lifts ONLY <paramref name="pos"/>.y if the window's bottom
+    /// (and optional grab bar) would land below the current scene height. Returns true when lifted.
+    /// </summary>
+    internal static bool ClampAutoOpenBottomAboveScene(ref Vector3 pos, float halfHeight,
+        float scale, bool includeGrabBar = true)
+    {
+        if (!TryGetSceneHeightY(scale, out float sceneY))
+            return false;
+        float floorY = SceneBottomFloorY(sceneY, halfHeight, scale, includeGrabBar);
+        if (pos.y >= floorY)
+            return false;
+        pos.y = floorY;
+        return true;
+    }
+
+    /// <summary>
     /// Request B: clamp a candidate modal spawn position so the window NEVER lands below /
     /// inside the board plane and never down a steep gaze. Two independent clamps, both
     /// event-gated (this runs only from <see cref="ComputeHmdPose"/>, i.e. at spawn, presence-
@@ -277,6 +343,46 @@ internal static partial class ModalFallback
     ///    half-height is what keeps a tall window from hanging its bottom down into the board.
     /// Returns the human-readable clamp reason, or null when the pose passed through unchanged.
     /// </summary>
+    /// <summary>
+    /// LEVEL-MESSAGE VIEW-CONE (torbogen report) + Issue #32 scene-height floor: keeps tutorial
+    /// windows inside the current downward view cone while never rotating their bottom or grab bar
+    /// below the current scene height. Spawn/re-place only (never per frame).
+    /// </summary>
+    private static string? ApplyLevelMessageViewCone(Vector3 headPos, Vector3 fwd, Vector2 halfSize,
+        float scale, ref Vector3 pos)
+    {
+        string? note = null;
+        Vector3 off = pos - headPos;
+        float offDist = off.magnitude;
+        if (offDist > 1e-4f)
+        {
+            float offAngle = Vector3.Angle(fwd, off);
+            if (offAngle > LevelMsgMaxOffGazeDeg)
+            {
+                Vector3 dir = Vector3.RotateTowards(off / offDist, fwd,
+                    (offAngle - LevelMsgMaxOffGazeDeg) * Mathf.Deg2Rad, 0f);
+                pos = headPos + dir * offDist;
+                note = $"was {offAngle:F0}° off the gaze after the soft clamps — rotated " +
+                       $"back to {LevelMsgMaxOffGazeDeg:F0}° so it spawns inside the current view";
+            }
+        }
+        // Issue #32: rotating back toward a steep downward tutorial gaze must never push the
+        // auto-opened window's bottom or grab bar below the scene height.
+        if (TryGetSceneHeightY(scale, out float tutorialSceneY))
+        {
+            float tutorialSceneFloorY = SceneBottomFloorY(tutorialSceneY, halfSize.y, scale,
+                includeGrabBar: true);
+            if (pos.y < tutorialSceneFloorY)
+            {
+                float droppedY = pos.y;
+                pos.y = tutorialSceneFloorY;
+                string floorNote = $"held above scene height {tutorialSceneY:F2} (y {droppedY:F2} -> {tutorialSceneFloorY:F2}) so bottom and control bar stay above the scene";
+                note = note == null ? floorNote : $"{note}; {floorNote}";
+            }
+        }
+        return note;
+    }
+
     private static string? ClampSpawnPose(Vector3 headPos, Vector3 headForward, ref Vector3 pos,
         float scale, Vector2 half, float maxPitchDeg, bool centreAtEyeLevel,
         out HeightDecision height)
@@ -339,33 +445,22 @@ internal static partial class ModalFallback
         if (TryGetBoardPlaneY(out float boardY))
         {
             float boardTopFloorY = boardY + BoardTopClearanceMeters * scale + half.y;
-            // ModBuild 351 — THE CEILING ON THE RAISE IS THE CENTRE RULE ITSELF FOR A CENTRED
-            // WINDOW, AND THIS IS WHERE THE TWO RULES ARE ORDERED.
-            //
-            // "Der vertikale mittelpunkt genau im mittleren Blickfeld" is a statement about the
-            // CENTRE; the board-top floor is a statement about the BOTTOM EDGE. For a window taller
-            // than twice the eye-to-board-top gap the two cannot both hold, and the ModBuild 350
-            // log's ESC menu is exactly that window: board-top floor 19.62 against an eye level of
-            // 14.99 (half-height 12.83 wu = 0.57 m), i.e. the floor wanted the centre 0.20 m over
-            // his eyes. Up to 350 the tie was broken at eye level + MaxAboveEyeMeters, so the menu
-            // spawned 0.10 m above the eyes and he had to look up at it.
-            //
-            // THE CENTRE RULE WINS, AND WHAT HE GETS INSTEAD IS STATED RATHER THAN HIDDEN: the
-            // window sits with its midpoint dead ahead and its lower edge overlapping the board.
-            // That is the trade this file's own constants already promise in prose — "readability
-            // deliberately WINS over full board clearance", BoardTopClearanceMeters' neighbour —
-            // and it is the one a player can act on, because he can grab the window and move it,
-            // while he cannot lower his own eyes.
-            //
-            // MaxAboveEyeMeters SURVIVES AS THE ABSOLUTE CEILING for the paths that are NOT
-            // centred: the level-message family (its own view-cone ruling) and the overlap
-            // resolver's raise, which may still lift a centred window that would otherwise spawn
-            // INSIDE the control board. See the report line on ResolveSpawnOverlap.
+            // Issue #32: hard scene-height floor on auto-open. In scenarios, sceneSurfaceY clears
+            // standing room walls/pillars (and BoardTopClearanceMeters * scale) so an auto-opening
+            // window's bottom edge (e.g. Victory's Continue button) and grab bar never open buried
+            // inside room walls; on the map table it clears the parchment table surface. Deliberate
+            // player drags below the scene remain untouched because this clamp runs only on auto-open.
+            float sceneSurfaceY = TryGetSceneHeightY(scale, out float resolvedSceneY)
+                ? resolvedSceneY : boardY;
+            float sceneFloorY = SceneBottomFloorY(sceneSurfaceY, half.y, scale, includeGrabBar: true);
             float eyeCapY = centreAtEyeLevel
                 ? headPos.y
                 : headPos.y + MaxAboveEyeMeters * scale;
-            bool eyeCapWon = eyeCapY < boardTopFloorY; // readability wins in the degenerate case
-            float targetY = eyeCapWon ? eyeCapY : boardTopFloorY;
+            bool eyeCapWon = eyeCapY < boardTopFloorY; // readability wins over soft prop margin
+            float comfortTargetY = eyeCapWon ? eyeCapY : boardTopFloorY;
+            bool sceneFloorWon = sceneFloorY > comfortTargetY;
+            float targetY = sceneFloorWon ? sceneFloorY : comfortTargetY;
+            float ceilingY = Mathf.Max(eyeCapY, sceneFloorY);
             bool raised = pos.y < targetY;
             height = new HeightDecision
             {
@@ -375,32 +470,37 @@ internal static partial class ModalFallback
                 BoardY = boardY,
                 HalfHeight = half.y,
                 BoardTopFloorY = boardTopFloorY,
+                SceneFloorY = sceneFloorY,
                 EyeCapY = eyeCapY,
                 TargetY = targetY,
                 EyeCapWon = eyeCapWon,
+                SceneFloorWon = sceneFloorWon,
                 Raised = raised,
                 FromY = pos.y,
             };
-            // THE CAP LOWERS TOO (ModBuild 351). Until 350 this was the only statement here and
-            // it was `if (raised)`, so a pose ABOVE the cap passed through untouched and the line
-            // read "NOT raised (the raw pose was already at or above it)" — five spawns in the
-            // 350 log with the centre 0.12-0.37 m above eye level. The centre rule above already
-            // makes that impossible for its own family; this closes the same hole for every path
-            // that reaches here without it (the level-message family, and any future caller).
-            if (!raised && pos.y > eyeCapY)
+            // THE CAP LOWERS TOO (ModBuild 351), without ever pushing the bottom below the scene.
+            if (!raised && pos.y > ceilingY)
             {
                 height.LoweredToCap = true;
-                string cap = $"lowered y {pos.y:F2} -> {eyeCapY:F2} - THE EYE CAP DECIDED IT, AS A "
+                string cap = $"lowered y {pos.y:F2} -> {ceilingY:F2} - THE EYE CAP DECIDED IT, AS A "
                              + "CEILING: the pose arrived "
                              + $"{(pos.y - headPos.y) / Mathf.Max(scale, 1e-4f):F2} m above eye "
                              + $"level {headPos.y:F2}, and nothing may spawn higher than "
-                             + $"{MaxAboveEyeMeters:F2} m over the eyes";
+                             + $"{MaxAboveEyeMeters:F2} m over the eyes"
+                             + (sceneFloorY > eyeCapY
+                                 ? $" (held at scene floor {sceneFloorY:F2} so the bottom and control bar stay above the scene)"
+                                 : "");
                 reason = reason == null ? cap : $"{reason}; {cap}";
-                pos.y = eyeCapY;
+                pos.y = ceilingY;
             }
             if (raised)
             {
-                string floor = eyeCapWon
+                string floor = sceneFloorWon
+                    ? $"raised y {pos.y:F2} → {targetY:F2} — THE SCENE FLOOR DECIDED IT: scene height "
+                      + $"{sceneSurfaceY:F2} + half-height {half.y:F2} + grab-bar clearance = "
+                      + $"{sceneFloorY:F2}, which exceeds the eye cap of {eyeCapY:F2}, so the "
+                      + "window bottom and control bar stay above the current scene on auto-open"
+                    : eyeCapWon
                     ? $"raised y {pos.y:F2} → {targetY:F2} — THE EYE CAP DECIDED IT: "
                       + (centreAtEyeLevel
                           ? $"the ceiling is EYE LEVEL {headPos.y:F2} itself (ModBuild 351 centre "
@@ -443,6 +543,11 @@ internal static partial class ModalFallback
         /// <summary>Candidate 1 — the centre height at which the window's BOTTOM clears the board top.</summary>
         public float BoardTopFloorY;
 
+        /// <summary>Issue #32 hard floor — the centre height at which the window's bottom AND grab
+        /// bar sit at the current scene height (<see cref="BoardY"/>). Outranks <see cref="EyeCapY"/>
+        /// on auto-open so buttons/control bars never open below the scene.</summary>
+        public float SceneFloorY;
+
         /// <summary>Candidate 2 — the raise ceiling: EYE LEVEL itself for a centred window
         /// (ModBuild 351), eye level plus <see cref="MaxAboveEyeMeters"/> for the level-message
         /// family. Which one it was is <see cref="CentreRuleCeiling"/>, so the log line can name
@@ -454,11 +559,16 @@ internal static partial class ModalFallback
         /// centred, rather than eye level + <see cref="MaxAboveEyeMeters"/>.</summary>
         public bool CentreRuleCeiling;
 
-        /// <summary>The lower of the two, i.e. the floor the pose was actually held to.</summary>
+        /// <summary>The resolved floor the pose was held to (soft comfort floor, or
+        /// <see cref="SceneFloorY"/> when the hard scene floor exceeded it).</summary>
         public float TargetY;
 
-        /// <summary>Which candidate won — true = the eye cap, false = the board-top floor.</summary>
+        /// <summary>Which soft candidate won — true = the eye cap, false = the board-top floor.</summary>
         public bool EyeCapWon;
+
+        /// <summary>True when <see cref="SceneFloorY"/> outranked the soft comfort target so the
+        /// window's bottom and control bar stayed above the scene plane.</summary>
+        public bool SceneFloorWon;
 
         /// <summary>Whether the pose was below <see cref="TargetY"/> and therefore actually moved.</summary>
         public bool Raised;
@@ -1300,24 +1410,9 @@ internal static partial class ModalFallback
         // rotates the head→window direction back to ≤ LevelMsgMaxOffGazeDeg off the gaze
         // (distance preserved) — in-view beats board clearance for this small family. It also
         // guarantees "never behind/above the player": the pose can never leave the gaze cone.
-        string? viewConeNote = null;
-        if (levelMessage)
-        {
-            Vector3 off = pos - headPos;
-            float offDist = off.magnitude;
-            if (offDist > 1e-4f)
-            {
-                float offAngle = Vector3.Angle(fwd, off);
-                if (offAngle > LevelMsgMaxOffGazeDeg)
-                {
-                    Vector3 dir = Vector3.RotateTowards(off / offDist, fwd,
-                        (offAngle - LevelMsgMaxOffGazeDeg) * Mathf.Deg2Rad, 0f);
-                    pos = headPos + dir * offDist;
-                    viewConeNote = $"was {offAngle:F0}° off the gaze after the soft clamps — rotated " +
-                                   $"back to {LevelMsgMaxOffGazeDeg:F0}° so it spawns inside the current view";
-                }
-            }
-        }
+        string? viewConeNote = levelMessage
+            ? ApplyLevelMessageViewCone(headPos, fwd, halfSize, scale, ref pos)
+            : null;
 
         // Facing is YAW-ONLY (upright) and points the readable face AT THE HEAD — same
         // convention as PanelPlacement.Facing: flatten the vector FROM the head TO the placed
@@ -1398,7 +1493,8 @@ internal static partial class ModalFallback
                     + "raised above the middle of the field of view)"
                   : $"eye level + {MaxAboveEyeMeters:F2} m × scale (level-message family — not centred)")} "
               + $"= {Wu(height.EyeCapY)}"
-              + $" | WINNER {(height.EyeCapWon ? "EYE CAP" : "BOARD-TOP FLOOR")} (the lower of the two) "
+              + $" | CANDIDATE scene floor = board plane + half-height + grab-bar clearance = {Wu(height.SceneFloorY)}"
+              + $" | WINNER {(height.SceneFloorWon ? "SCENE FLOOR (hard auto-open bottom limit)" : height.EyeCapWon ? "EYE CAP" : "BOARD-TOP FLOOR")} "
               + $"⇒ target {Wu(height.TargetY)}"
               + $" | {(height.Raised ? "RAISED to the target"
                   : height.LoweredToCap ? "LOWERED to the eye cap (it arrived above the ceiling)"
@@ -2103,6 +2199,81 @@ internal static partial class ModalFallback
         }
         // Retire (and print the ONE verdict line for) every window that stopped floating this tick.
         PanelPoseWatch.EndTick();
+    }
+
+    /// <summary>
+    /// Issue #32: keep auto-opened windows above the current scene height when late native content
+    /// activation expands the fitted host downward after reveal (notably Victory / ResultsPanel,
+    /// whose stats panel and Continue button activate after its header animation finishes).
+    ///
+    /// <para>Event-gated on <see cref="ConvertedPanel.FitAppliedGeneration"/> (zero work on steady
+    /// frames) and strictly disabled for any window the player or a peer moved/grabbed, or for
+    /// non-author observers of a shared window — deliberate user drags below the scene always win.</para>
+    /// </summary>
+    private static void TickAutoOpenSceneFloor()
+    {
+        if (Converted.Count == 0)
+            return;
+
+        bool online = SharedWindows.SessionIsOnline();
+        for (int i = 0; i < Converted.Count; i++)
+        {
+            WindowPanel wp = Converted[i];
+            if (wp.Panel == null || !wp.Panel.IsAlive || wp.Panel.HostGo == null || wp.Panel.HostRect == null
+                || wp.HoverCard || wp.Panel.PoseOwnedExternally || wp.Panel.RevealPending)
+                continue;
+            if (wp.Panel.FitAppliedGeneration == wp.SceneFloorFitGeneration)
+                continue;
+            wp.SceneFloorFitGeneration = wp.Panel.FitAppliedGeneration;
+
+            // Deliberate user/peer placement always wins (Issue #32).
+            if (wp.OpenedFromUserChain)
+                continue;
+            if (wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.PeerPlaced || wp.Grab.IsGrabbed))
+                continue;
+
+            bool shared = SharedWindowSize.UsesSharedWorldFrame(wp.Panel);
+            if (shared && online)
+            {
+                bool isAuthor = wp.Panel.SharedDesignKind == SharedWindowKind.RewardShowcase
+                    ? RewardShowcasePlacement.IsInitialAuthor
+                    : SharedWindowSpawnBridge.IsInitialAuthor;
+                if (!isAuthor)
+                    continue;
+            }
+
+            float baseScale = shared && wp.Grab != null
+                ? wp.Grab.SharedReferenceWorldScale
+                : PanelLayout.WorldScale;
+            float renderScale = SharedWindowSize.RenderWorldScale(wp.Panel, baseScale,
+                wp.Grab?.SharedReferenceWorldScale ?? 0f) * wp.ExtraScale;
+            Transform? frame = wp.Grab != null ? ((IPanelGrabOwner)wp.Grab).GrabRoot : null;
+            float grabScale = frame != null ? Mathf.Max(frame.localScale.y, 1e-4f) : 1f;
+            float effectiveScale = baseScale * grabScale;
+            if (!TryGetSceneHeightY(effectiveScale, out float sceneY))
+                continue;
+            Vector2 half = PanelWorldHalfSize(wp.Panel, renderScale * grabScale);
+            float minCenterY = SceneBottomFloorY(sceneY, half.y, effectiveScale,
+                includeGrabBar: wp.Grab != null);
+
+            Vector3 currentPos = frame != null ? frame.position : wp.Panel.HostGo.transform.position;
+            Quaternion currentRot = frame != null ? frame.rotation : wp.Panel.HostGo.transform.rotation;
+            if (currentPos.y >= minCenterY - 1e-3f)
+                continue;
+
+            Vector3 lifted = new Vector3(currentPos.x, minCenterY, currentPos.z);
+            PanelPoseWatch.Announce(wp.Panel, PanelPoseWatch.Writer.Placement,
+                "auto-opened window expanded below scene height after content fit");
+            if (wp.Grab != null)
+                wp.Grab.PlaceFrameAt(lifted, currentRot);
+            else
+                CanvasConversion.PlaceHost(wp.Panel, lifted, currentRot, renderScale);
+            if (wp.Window != null && IsLevelMessageWindow(wp.Window))
+                StoreChainPose(wp);
+            VRLog.Info("WorldUI", $"MODAL SCENE FLOOR: '{PanelLogName(wp.Panel)}' grew after content fit "
+                                  + $"— lifted y {currentPos.y:F2} -> {minCenterY:F2} so bottom and control "
+                                  + $"bar stay above scene height {sceneY:F2} (never user-moved).");
+        }
     }
 
     /// <summary>

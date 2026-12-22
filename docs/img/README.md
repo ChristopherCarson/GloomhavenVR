@@ -798,3 +798,12 @@ the Frame installation guides show the complete wordmark at 240 pixels wide.
 The `-dark.svg` variants preserve every path and the original blue, changing only the
 black/dark ink to white. A `picture` selects them for dark themes so the mark remains legible
 on both GitHub backgrounds. The original wordmark file is unchanged.
+
+## UnflatVR listing badge
+
+`unflatvr-badge.svg` (118 × 20 viewBox, displayed at `height="20"` beside the 117 × 20
+`Buy me a coffee` badge in `README.md` and `README.de.md`) is an original vector badge linking to
+the mod's listing on UnflatVR (GitHub issue #30). All icon shapes and letterforms are drawn as pure
+SVG paths with zero external font dependencies, styled on a dark obsidian pill (`rx="3"`) with a
+cyan rim so a single file remains legible on both GitHub light and dark themes without copying
+third-party site artwork.

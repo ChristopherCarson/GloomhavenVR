@@ -184,7 +184,7 @@ namespace GloomhavenVR.Core
         /// vanished INTO the shaft. The sheet's knob is roughly a third wider than the rod beside
         /// it, which is what 1.02 against a 0.72 shaft end gives.
         /// </summary>
-        private const float DomeRadius = 1.28f;
+        internal const float DomeRadius = 1.28f;
 
         /// <summary>Rings used for the knob's arc.</summary>
         private const int DomeSegments = 12;

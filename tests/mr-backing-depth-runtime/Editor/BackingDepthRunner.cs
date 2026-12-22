@@ -34,6 +34,7 @@ public static class BackingDepthRunner
             foreach (bool remote in new[] { false, true })
             foreach (bool native in new[] { false, true })
                 Case(geometry, worldScale, remote, native);
+            MenuDepthPassthroughCase();
             File.WriteAllText(_output + "/result.txt", "MR backing depth: " + _checks + " actual Unity assertions passed.\n");
             EditorApplication.Exit(0);
         }
@@ -123,6 +124,136 @@ public static class BackingDepthRunner
         foreach (var owned in Owned) if (owned != null) UnityEngine.Object.DestroyImmediate(owned); Owned.Clear();
     }
 
+    // Issue #31 regression: recessed MenuDepth artwork over coplanar parchment must not be clipped
+    // by the opaque MR backing plate's depth write, while opaque coverage and nearer occlusion hold.
+    private static void MenuDepthPassthroughCase()
+    {
+        float worldScale = 12f;
+        PanelLayout.Scale = worldScale;
+        var host = (RectTransform)New("GloomhavenVR.Panel_UIEventPanel", true).transform;
+        host.sizeDelta = new Vector2(1000, 700);
+        host.localScale = Vector3.one * (0.001f * worldScale); // 1.0m x 0.7m world window
+        var canvas = host.gameObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 300;
+
+        // Sibling 1: coplanar native parchment plate at z = 0 (UI/Default, ZWrite Off).
+        var parchmentGo = New("Parchment", true);
+        var parchmentRect = (RectTransform)parchmentGo.transform;
+        parchmentRect.SetParent(host, false);
+        parchmentRect.sizeDelta = new Vector2(760, 560);
+        parchmentRect.anchoredPosition = Vector2.zero;
+        var parchmentImage = parchmentGo.AddComponent<Image>();
+        parchmentImage.color = new Color(0.92f, 0.84f, 0.62f, 1f);
+
+        // Sibling 2: recessed MenuDepthGraphic-shaded Image (+30 px = +30 mm behind z = 0, behind the +2 mm MR plate).
+        var insetGo = New("EventImageDepth", true);
+        var insetRect = (RectTransform)insetGo.transform;
+        insetRect.SetParent(host, false);
+        insetRect.sizeDelta = new Vector2(460, 420);
+        insetRect.anchoredPosition3D = new Vector3(0f, 0f, 30f); // matches UIEventPanel.eventImage (+0.03 * rect.width)
+        var inset = insetGo.AddComponent<Image>();
+        inset.color = new Color(0.05f, 0.72f, 0.95f, 1f);
+        Shader depthShader = Shader.Find("GloomhavenVR/MenuDepthGraphic");
+        Check(depthShader != null, "MenuDepthGraphic shader is compiled and supported");
+        var depthMat = new Material(depthShader);
+        depthMat.SetFloat("_GvrMenuDepthSrcBlend", 1f);
+        inset.material = depthMat;
+
+        // Farther window behind this modal (lower sortingOrder, bright magenta) to verify Blend One Zero coverage.
+        var farHost = (RectTransform)New("FarWindow", true).transform;
+        farHost.sizeDelta = new Vector2(1200, 900);
+        farHost.localScale = host.localScale;
+        farHost.position = host.position + host.forward * (0.08f * worldScale);
+        var farCanvas = farHost.gameObject.AddComponent<Canvas>();
+        farCanvas.renderMode = RenderMode.WorldSpace;
+        farCanvas.sortingOrder = 200;
+        var farImg = farHost.gameObject.AddComponent<Image>();
+        farImg.color = Color.magenta;
+
+        // Opaque MR backing plate seated +2 mm behind z = 0 using production Fit + material selection.
+        var plate = GameObject.CreatePrimitive(PrimitiveType.Quad); Owned.Add(plate);
+        plate.transform.SetParent(host, false);
+        var plateMr = plate.GetComponent<MeshRenderer>();
+        plateMr.sortingOrder = canvas.sortingOrder;
+        MrBacking.Apply(plate.transform, host, host.sizeDelta, Vector2.zero, 0f);
+
+        var panel = new ConvertedPanel { HostGo = host.gameObject, HostRect = host };
+        GloomhavenVR.WorldUI.MenuDepth.MenuDepthSources.ResetTest();
+        MrBacking.ResetMenuDepthTest(panel, plate.transform, plateMr);
+        Check(plateMr.sharedMaterial != null && plateMr.sharedMaterial.GetInt("_ZWrite") == 1,
+            "ordinary non-MenuDepth panel retains depth-writing opaque MR backing");
+
+        var camera = New("Head").AddComponent<Camera>();
+        canvas.worldCamera = camera;
+        farCanvas.worldCamera = camera;
+        camera.fieldOfView = 45f;
+        camera.nearClipPlane = 0.05f * worldScale;
+        camera.farClipPlane = 20f * worldScale;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0f, 0.85f, 0f, 1f); // chroma-key green
+        camera.transform.position = host.position - host.forward * (1.5f * worldScale);
+        camera.transform.rotation = host.rotation;
+
+        // Late-arriving async MenuDepth source: registered right before capture, synced via BeforeAnyCapture.
+        Material originalMat = plateMr.sharedMaterial;
+        GloomhavenVR.WorldUI.MenuDepth.MenuDepthSources.SetHasContent(host, true);
+        GloomhavenVR.WorldUI.MenuDepth.MenuDepthSources.InvokeBeforeAnyCapture();
+        Check(plateMr.sharedMaterial != null && !ReferenceEquals(plateMr.sharedMaterial, originalMat),
+            "BeforeAnyCapture switches MR backing to depthless opaque material before first MenuDepth render");
+
+        Color center, parchmentPx, backingCorner;
+        RenderSamples(camera, "menu-depth-mr-fixed", out center, out parchmentPx, out backingCorner);
+        Check(center.b > 0.7f && center.g > 0.5f && center.r < 0.25f,
+            "recessed MenuDepth artwork renders unclipped over parchment when MR backing is active (got " + center + ")");
+        Check(plateMr.sharedMaterial.GetInt("_ZWrite") == 0,
+            "MenuDepth MR backing material disables depth writes while staying opaque");
+        Check(parchmentPx.r > 0.75f && parchmentPx.g > 0.65f && parchmentPx.b > 0.45f,
+            "coplanar parchment outside recessed inset stays intact (got " + parchmentPx + ")");
+        Check(backingCorner.r < 0.25f && backingCorner.g < 0.25f && backingCorner.b < 0.25f,
+            "depthless Blend One Zero MR backing still covers chroma-key background and farther windows (got " + backingCorner + ")");
+
+        // Physical nearer object (hand/card) in front of z = 0 must still occlude both inset and backing.
+        var hand = GameObject.CreatePrimitive(PrimitiveType.Cube); Owned.Add(hand);
+        hand.transform.position = host.position - host.forward * (0.02f * worldScale);
+        hand.transform.rotation = host.rotation;
+        hand.transform.localScale = new Vector3(0.15f, 0.15f, 0.005f) * worldScale;
+        var handMat = new Material(Shader.Find("Unlit/Color")); handMat.color = Color.red;
+        hand.GetComponent<MeshRenderer>().sharedMaterial = handMat;
+        RenderSamples(camera, "", out Color occludedCenter, out _, out _);
+        Check(occludedCenter.r > 0.85f && occludedCenter.b < 0.15f,
+            "nearer physical geometry still occludes recessed MenuDepth window with depthless MR backing");
+
+        // Leaving MenuDepth restores the ordinary _ZWrite = 1 plate material.
+        GloomhavenVR.WorldUI.MenuDepth.MenuDepthSources.SetHasContent(host, false);
+        GloomhavenVR.WorldUI.MenuDepth.MenuDepthSources.InvokeBeforeAnyCapture();
+        Check(plateMr.sharedMaterial != null && plateMr.sharedMaterial.GetInt("_ZWrite") == 1,
+            "leaving MenuDepth content restores depth-writing opaque MR backing");
+
+        MrBacking.CleanupMenuDepthTest();
+        UnityEngine.Object.DestroyImmediate(depthMat);
+        UnityEngine.Object.DestroyImmediate(handMat);
+        foreach (var owned in Owned) if (owned != null) UnityEngine.Object.DestroyImmediate(owned); Owned.Clear();
+    }
+
+    private static void RenderSamples(Camera camera, string label,
+        out Color center, out Color parchment, out Color backingCorner)
+    {
+        Canvas.ForceUpdateCanvases();
+        var rt = new RenderTexture(384, 384, 24, RenderTextureFormat.ARGB32); rt.Create();
+        camera.targetTexture = rt; camera.Render();
+        var previous = RenderTexture.active; RenderTexture.active = rt;
+        var texture = new Texture2D(384, 384, TextureFormat.RGBA32, false);
+        texture.ReadPixels(new Rect(0, 0, 384, 384), 0, 0); texture.Apply();
+        center = texture.GetPixel(192, 192);
+        parchment = texture.GetPixel(192 + 95, 192);     // over parchment outside recessed inset
+        backingCorner = texture.GetPixel(192 + 135, 192); // over MR backing outside parchment, over far magenta window
+        if (!string.IsNullOrEmpty(label))
+            File.WriteAllBytes(_output + "/" + label + ".png", texture.EncodeToPNG());
+        RenderTexture.active = previous; camera.targetTexture = null;
+        UnityEngine.Object.DestroyImmediate(texture); rt.Release(); UnityEngine.Object.DestroyImmediate(rt);
+    }
+
     private static void PointCamera(Camera camera, Transform host, RectTransform portrait, float scale)
     {
         Vector3 center = portrait.TransformPoint(portrait.rect.center);
@@ -152,6 +283,28 @@ namespace GloomhavenVR.WorldUI
     {
         internal GameObject HostGo; internal RectTransform HostRect; internal object OrderCluster;
         internal Transform HostTransform => HostGo.transform;
+    }
+    internal static class WorldUIAssets
+    {
+        internal static Material CreateFlatMaterial(Color color, bool overlay = false)
+        {
+            var m = new Material(Shader.Find(overlay ? "GloomhavenVR/Overlay" : "Unlit/Color"));
+            m.color = color;
+            return m;
+        }
+    }
+    namespace MenuDepth
+    {
+        internal static class MenuDepthSources
+        {
+            private static Transform _contentRoot;
+            internal static event Action BeforeAnyCapture;
+            internal static void ResetTest() { _contentRoot = null; }
+            internal static void SetHasContent(Transform root, bool active) { _contentRoot = active ? root : null; }
+            internal static bool HasContent(Transform root) => root != null && ReferenceEquals(root, _contentRoot);
+            internal static bool HasRegisteredContent(Transform root) => HasContent(root);
+            internal static void InvokeBeforeAnyCapture() => BeforeAnyCapture?.Invoke();
+        }
     }
     internal static class PlayTray { internal static readonly object Current = new object(); internal const float TrayPixelsPerMeter = 2400; }
     internal class SlotPanelSurface { protected virtual void Place() { } }

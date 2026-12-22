@@ -949,12 +949,28 @@ internal sealed class AvatarMirror
 
         Vector3 up = Vector3.up; // CardFan billboards on WORLD up, not head up — match it exactly
 
-        // Recover the real fan's gaze-bias yaw: the horizontal angle from "billboard straight at the
-        // head" to the fan's actual forward. Zero whenever [Cards] FanGazeBias is off (the default).
-        Vector3 awayH = Vector3.ProjectOnPlane(fanRoot.position - headPos, up);
-        Vector3 fwdH = Vector3.ProjectOnPlane(fanRoot.forward, up);
-        if (awayH.sqrMagnitude > 1e-6f && fwdH.sqrMagnitude > 1e-6f)
-            biasYaw = Vector3.SignedAngle(awayH, fwdH, up);
+        // Recover BOTH the horizontal gaze-bias yaw AND the local reading pitch (Cards/FanPitchDegrees)
+        // from the live fan root. Local X-pitch rotates around fanRoot.right without changing its
+        // horizontal projection, so comparing horizontal right recovers biasYaw cleanly even at ±45°
+        // pitch, and comparing unpitched forward vs fanRoot.forward around unpitched right recovers
+        // the signed pitch. Under vertical reflection: yaw flips sign (-biasYaw) while local X-pitch
+        // preserves sign (D · Rx(-p) · D = Rx(-p)), so the mirrored hand leans toward the mirrored head.
+        Vector3 realAway = fanRoot.position - headPos;
+        float pitch = 0f;
+        if (realAway.sqrMagnitude > 1e-6f && Mathf.Abs(Vector3.Dot(realAway.normalized, up)) <= 0.9995f)
+        {
+            Quaternion realBase = Quaternion.LookRotation(realAway.normalized, up);
+            Vector3 baseRightH = Vector3.ProjectOnPlane(realBase * Vector3.right, up);
+            Vector3 rootRightH = Vector3.ProjectOnPlane(fanRoot.right, up);
+            if (baseRightH.sqrMagnitude > 1e-6f && rootRightH.sqrMagnitude > 1e-6f)
+                biasYaw = Vector3.SignedAngle(baseRightH, rootRightH, up);
+            Quaternion unpitched = biasYaw != 0f
+                ? Quaternion.AngleAxis(biasYaw, up) * realBase
+                : realBase;
+            Vector3 unpitchedFwd = unpitched * Vector3.forward;
+            Vector3 unpitchedRight = unpitched * Vector3.right;
+            pitch = -Vector3.SignedAngle(unpitchedFwd, fanRoot.forward, unpitchedRight);
+        }
 
         Vector3 away = mirroredRootPos - _headHolder.position;
         if (away.sqrMagnitude < 1e-6f)
@@ -963,8 +979,7 @@ internal sealed class AvatarMirror
         if (Mathf.Abs(Vector3.Dot(away, up)) > 0.9995f)
             return false;
 
-        Quaternion baseFacing = Quaternion.LookRotation(away, up);
-        rot = biasYaw != 0f ? Quaternion.AngleAxis(-biasYaw, up) * baseFacing : baseFacing;
+        rot = Cards.CardFan.FanReadingRotation(away, pitch, -biasYaw);
         return true;
     }
 

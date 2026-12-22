@@ -1817,7 +1817,13 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
         Vector3 right = Vector3.Cross(Vector3.up, flatForward);
 
         ControlBoard board = CardsConfig.CurrentBoard;
-        float scale = _root.parent != null ? _root.parent.lossyScale.x : 1f;
+        // Author the head-relative offset in LIVE rig scale (world units per real metre), never
+        // _pinRoot's frozen pin-time scale — otherwise re-seating a FIXIERT board after a zoom or
+        // scenario change multiplies real metres by the stale holder scale and pushes it into the map.
+        Transform? liveRig = VRRigDriver.RigRoot;
+        float scale = liveRig != null && liveRig.lossyScale.x > 1e-4f
+            ? liveRig.lossyScale.x
+            : (_root.parent != null ? _root.parent.lossyScale.x : 1f);
         // FIRST PLACEMENT OF A SCENARIO GETS A FIXED SEAT (user ruling 2026-08-03: "Beim ersten
         // Spawnen sollte das Controllboard immer links neben dem Kopf spawnen"). The persisted
         // TrayOffset is wherever the last drag left the board, so the board used to start each
@@ -1850,6 +1856,30 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
                                 $"(was {outBefore / Mathf.Max(scale, 1e-4f):F2} m out at scale 1, " +
                                 $"now {levelDelta.magnitude / Mathf.Max(scale, 1e-4f):F2} m).");
 
+        // THE SIZE IS SOLVED IN THE FRAME IT IS SEEN IN (2026-09-05 report — the block above
+        // TrySolveBoardScale in PlayTray.2.Watchdog.cs carries the whole measurement). Solved
+        // ahead of map-clearance below so the clearance radius matches the board's real apparent width.
+        bool sizeSolved = TrySolveBoardScale(board, out float appliedScale, out string sizeSource,
+                                             out float targetApparent);
+        float clearanceRadius = sizeSolved
+            ? BoardPlacementPose.ClearanceRadiusForApparentWidth(targetApparent)
+            : BoardPlacementPose.DefaultBoardClearanceMeters;
+        bool mapVerticallyLifted = false;
+        if (TryGetScenarioMapFootprint(out SpawnRing.Footprint scenarioMap))
+        {
+            Vector3 beforeClear = pos;
+            if (BoardPlacementPose.KeepClearOfScenarioMap(
+                    headT.position, ref pos, scenarioMap.Center, scenarioMap.OuterHalfWorld,
+                    scale, out float penMeters, clearanceRadius))
+            {
+                mapVerticallyLifted = pos.y > beforeClear.y + 0.05f * scale;
+                VRLog.Note("Cards", $"Control board spawn cleared scenario map " +
+                    $"(penetration {penMeters:F2} m into footprint {scenarioMap.Center} ± {scenarioMap.OuterHalfWorld}): " +
+                    $"{beforeClear} → {pos} at rig scale ×{scale:F2}.");
+            }
+        }
+        _arrivalVerticallyLifted = mapVerticallyLifted;
+
         _root.position = pos;
         // First spawn and B+Y reset face the seated player, including the default seat on
         // their LEFT. Reusing head heading plus a persisted grab yaw made that side-mounted
@@ -1859,15 +1889,6 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
             ? BoardPlacementPose.FacePlayer(headT.position, pos, flatForward,
                 90f - CardsConfig.BoardTilt(board).Value - CardsConfig.EffectiveTrayPitch)
             : ComputeBoardRotation(flatForward, board);
-        // THE SIZE IS SOLVED IN THE FRAME IT IS SEEN IN (2026-09-05 report — the block above
-        // TrySolveBoardScale in PlayTray.2.Watchdog.cs carries the whole measurement). This used
-        // to be `ComputeBoardScale(board)` written straight in, i.e. a stored localScale replayed
-        // whatever the zoom, which is how a size dialled at a deep FIXIERT zoom came back as
-        // 138.9 cm of a 140 cm window. The solve is bit-identical to the old line whenever the
-        // apparent measure is unavailable, and the log line below names which of the three
-        // answers was in force.
-        bool sizeSolved = TrySolveBoardScale(board, out float appliedScale, out string sizeSource,
-                                             out float targetApparent);
         _root.localScale = Vector3.one * appliedScale;
         // The solver's own answer, kept for the ONE other caller that has to report which size a
         // placement it did not perform itself ended up with: the B+Y recenter reset
@@ -1905,7 +1926,7 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
         // intermediate one, which is the "measured the wrong stage" shape this project has paid
         // for before.
         LogArrivalSize(board, appliedScale, sizeSource, targetApparent, sizeSolved,
-                       levelDelta.magnitude, scale, firstSeat);
+                       (pos - headT.position).magnitude, scale, firstSeat);
 
         RememberRetryStart();
         LogBoardFaceDiagnostics(); // ITEM 2 ground truth in the final placed pose (once per board)

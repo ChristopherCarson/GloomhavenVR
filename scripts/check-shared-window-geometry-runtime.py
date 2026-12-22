@@ -69,6 +69,8 @@ def main():
             'placement': 'src/GloomhavenVR/WorldUI/Conversion/PanelPlacement.cs',
             'facing': 'src/GloomhavenVR/WorldUI/HeadFacing.cs',
             'video_placement': 'src/GloomhavenVR/WorldUI/FlatScreen/NativeVideoWindow.SharedPlacement.cs',
+            'grab_bar': 'src/GloomhavenVR/Core/GrabBar.cs',
+            'grab_bar_layout': 'src/GloomhavenVR/WorldUI/Grab/GrabBarLayout.cs',
         }
         original = {name: (root / path).read_text() for name, path in paths.items()}
         hashes = {paths[name]: hashlib.sha256(code.encode()).hexdigest() for name, code in original.items()}
@@ -106,11 +108,22 @@ def main():
         codec = block(original['protocol'], 'public static byte EncodeStorySize(')
         codec += '\n' + re.search(r'public static float DecodeStorySize\([\s\S]*?;', original['protocol'])[0]
         codec += '\n' + '\n'.join(re.search(r'public const byte ' + name + r' = [^;]+;', original['protocol'])[0] for name in ('StorySizeMinCode', 'StorySizeMaxCode', 'StorySizeDefaultCode'))
+        grab_mesh = '\n'.join(re.search(r'internal const float ' + name + r' = [^;]+;', original['grab_bar'])[0]
+            for name in ('DefaultRadius', 'DomeRadius'))
+        bar_layout = '\n'.join(re.search(r'internal const float ' + name + r' = [^;]+;', original['grab_bar_layout'])[0]
+            for name in ('BarGapMeters', 'BarRadius', 'MinBarProportion', 'BarFullSizePanelHeightMeters'))
+        bar_layout += '\n' + block(original['grab_bar_layout'], 'internal static float BottomClearance(')
         clamp = '\n'.join(block(original['spawn'], signature) for signature in (
             'private static string? SeatCentreAtEyeLevel(', 'private static bool TryGetBoardPlaneY(',
-            'private static string? ClampSpawnPose(', 'private struct HeightDecision'))
+            'private static bool TryGetSceneHeightY(',
+            'internal static bool ClampAutoOpenBottomAboveScene(',
+            'private static string? ApplyLevelMessageViewCone(',
+            'private static string? ClampSpawnPose(', 'private struct HeightDecision',
+            'private static void TickAutoOpenSceneFloor('))
+        clamp += '\n' + re.search(r'private static float SceneBottomFloorY\([\s\S]*?;', original['spawn'])[0]
         clamp += '\n' + '\n'.join(re.search(r'private const float ' + name + r' = [^;]+;', original['spawn'])[0]
-            for name in ('MaxSpawnPitchDeg', 'SteepGazePullFactor', 'BoardTopClearanceMeters', 'MaxAboveEyeMeters'))
+            for name in ('MaxSpawnPitchDeg', 'LevelMsgMaxSpawnPitchDeg', 'LevelMsgMaxOffGazeDeg',
+                         'SteepGazePullFactor', 'BoardTopClearanceMeters', 'ScenarioWallTopWu', 'MaxAboveEyeMeters'))
         clamp += '\n' + re.search(r'private const float WindowDistanceMeters = [^;]+;', original['core'])[0]
         sources = {
             'Grab.cs': prefix + 'internal sealed partial class GrabbableModal {\n' + grab + '\n}}',
@@ -121,6 +134,7 @@ def main():
             'Bridge.cs': original['bridge'],
             'Host.cs': original['host'],
             'Reward.cs': original['reward'],
+            'GrabBarFloor.cs': 'using UnityEngine; namespace GloomhavenVR.Core { internal static class GrabBarMesh {\n' + grab_mesh + '\n}}\nnamespace GloomhavenVR.WorldUI { using GloomhavenVR.Core; internal static class GrabBarLayout {\n' + bar_layout + '\n}}',
             'Clamp.cs': prefix + 'internal static partial class ModalFallback {\n' + clamp + '\n}}',
             'Placement.cs': prefix + 'internal static class PanelPlacement {\n'
                 + '\n'.join(re.search(r'internal const float ' + name + r' = [^;]+;', original['placement'])[0]
@@ -202,6 +216,18 @@ def main():
              'shared video uses its captured grab reference through later scene transitions'),
             ('reward-captured-reference-lost', 'Reward.cs', 'if (_referenceScale > 0f) grab.ApplySharedReferenceWorldScale(_referenceScale);', '/* cached reward reference omitted */',
              'a reward reference received before conversion reaches the later actual grab'),
+            ('scene-floor-dropped', 'Clamp.cs', 'bool sceneFloorWon = sceneFloorY > comfortTargetY;', 'bool sceneFloorWon = false;',
+             'shared downward and near-table spawn stays at eye level when clear and above scene height when low, with yaw-only facing'),
+            ('grab-bar-clearance-dropped', 'GrabBarFloor.cs', 'return (BarGapMeters + BarRadius * GrabBarMesh.DomeRadius) * proportion * safeScale;', 'return 0f;',
+             'auto-opened Victory window control bar stays at or above the scene height'),
+            ('tutorial-viewcone-floor-dropped', 'Clamp.cs', 'if (pos.y < tutorialSceneFloorY)', 'if (false && pos.y < tutorialSceneFloorY)',
+             'tutorial view-cone rotation never pushes an auto-opened window bottom or control bar below the scene'),
+            ('late-fit-growth-floor-dropped', 'Clamp.cs', 'if (currentPos.y >= minCenterY - 1e-3f)', 'if (true || currentPos.y >= minCenterY - 1e-3f)',
+             'unmoved Victory window expanding downward after reveal lifts only Y to keep Continue and control bar above the scene'),
+            ('user-drag-overridden', 'Clamp.cs', 'if (wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.PeerPlaced || wp.Grab.IsGrabbed))', 'if (false && wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.PeerPlaced || wp.Grab.IsGrabbed))',
+             'a window deliberately dragged below the scene by the user is never lifted back up'),
+            ('scenario-wall-height-dropped', 'Clamp.cs', 'VRModeStateMachine.ScenarioBoardExists\n                ? boardY + Mathf.Max(BoardTopClearanceMeters * safeScale, ScenarioWallTopWu)\n                : boardY;', 'boardY;',
+             'scenario auto-opened Victory window bottom and control bar clear standing dungeon wall height even when zoomed in'),
         ]
         if args.case:
             unknown = set(args.case) - {item[0] for item in variants}

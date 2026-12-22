@@ -301,6 +301,7 @@ namespace GloomhavenVR.WorldUI
         internal static int Orphans => _chromeOrphansSinceCensus;
         internal static int LastSweepCount => _chromeLive;
         internal static void SweepForTest() => SweepOrphanChrome();
+        internal static bool ClampAutoOpenBottomAboveScene(ref UnityEngine.Vector3 pos, float halfHeight, float scale, bool includeGrabBar = true) => false;
     }
     internal static class TownServicePresentation
     {

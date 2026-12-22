@@ -61,6 +61,10 @@ internal static partial class ModalFallback
         /// — diagnostics only, surfaced in the rule-2 "re-floated at the stored chain pose"
         /// log line so a hardware log shows WHOSE spot the next window inherited.</summary>
         public string? SetBy;
+
+        /// <summary>True when the stored chain pose came from a deliberate player grab rather
+        /// than an automatic spawn — auto-open scene-floor clamping yields to user placement.</summary>
+        public bool UserPlaced;
     }
 
     /// <summary>The ONE chain pose shared by all scripted level-message window kinds.</summary>
@@ -73,7 +77,10 @@ internal static partial class ModalFallback
     /// edges (placement, grip, message change, release) persists a deliberate move without
     /// any extra grab bookkeeping.
     /// </summary>
-    private static void StoreChainPose(WindowPanel wp) => StoreChainPose(wp.Window, wp.Panel);
+    private static void StoreChainPose(WindowPanel wp) =>
+        StoreChainPose(wp.Window, wp.Panel,
+            userPlaced: wp.OpenedFromUserChain
+                        || (wp.Grab != null && (wp.Grab.UserMoved || wp.Grab.IsGrabbed)));
 
     /// <summary>
     /// <see cref="StoreChainPose(WindowPanel)"/> on the two pieces it actually needs, so callers
@@ -82,7 +89,7 @@ internal static partial class ModalFallback
     /// time, and if the re-place then corrects that pose the store must follow, or the NEXT
     /// scripted window would inherit a spot this window no longer occupies.
     /// </summary>
-    private static void StoreChainPose(UIWindow? window, ConvertedPanel panel)
+    private static void StoreChainPose(UIWindow? window, ConvertedPanel panel, bool userPlaced = false)
     {
         int g = LevelMessageGroupIndex(window);
         if (g < 0 || panel == null || !panel.IsAlive || panel.HostGo == null)
@@ -96,6 +103,7 @@ internal static partial class ModalFallback
         _chainPose.Position = pos;
         _chainPose.Rotation = rot;
         _chainPose.SetBy = LevelMessageKindName(g);
+        _chainPose.UserPlaced = userPlaced;
     }
 
     /// <summary>The shared chain pose, if a valid one exists (rule 2) — only ever consulted
@@ -104,13 +112,14 @@ internal static partial class ModalFallback
     /// non-finite stored pose is dropped and reported false — the minimal safety the ruling
     /// keeps: a genuinely lost/invalid pose falls back to rule 1.</summary>
     private static bool TryGetChainPose(UIWindow? window, out Vector3 pos, out Quaternion rot,
-        out string setBy)
+        out string setBy, out bool userPlaced)
     {
         if (IsLevelMessageWindow(window) && _chainPose.Valid)
         {
             pos = _chainPose.Position;
             rot = _chainPose.Rotation;
             setBy = _chainPose.SetBy ?? "<unknown>";
+            userPlaced = _chainPose.UserPlaced;
             if (IsFinitePose(pos, rot))
                 return true;
             _chainPose.Valid = false; // poisoned somehow → rule 1, never place at NaN
@@ -118,6 +127,7 @@ internal static partial class ModalFallback
         pos = default;
         rot = Quaternion.identity;
         setBy = "<none>";
+        userPlaced = false;
         return false;
     }
 

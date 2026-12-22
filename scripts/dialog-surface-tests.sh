@@ -26,6 +26,7 @@ for name,before,after,expected in [
  ('no-retry','_conversionFailure = null;','{}','failed opening transfers ownership once without per-frame retry or log flood'),
  ('standalone-backdrop-retained','transparentBackground: true','transparentBackground: false','standalone confirmation removes only full-frame backdrops before reveal and allocation'),
  ('standalone-capture-bypassed','useModLayer: true','useModLayer: false','standalone confirmation admits isolated filtered capture and scoped blur treatment'),
+ ('standalone-scene-floor-dropped','ModalFallback.ClampAutoOpenBottomAboveScene(ref pos, halfHeight, scale, includeGrabBar: false);','/* scene floor clamp omitted */','standalone confirmation auto-open keeps its bottom edge at or above the scene plane'),
 ]:
  assert before in originals['DialogSource'],'Mutation binding drift: '+name
  cases.append((name,{'DialogSource':originals['DialogSource'].replace(before,after)},expected))

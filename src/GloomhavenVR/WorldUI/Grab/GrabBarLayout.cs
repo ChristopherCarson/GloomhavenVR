@@ -300,4 +300,20 @@ internal static class GrabBarLayout
         rod.ZoneWidth = Mathf.Max(sourceWidth * ZoneWidthFraction, minWidth);
         return rod;
     }
+
+    /// <summary>
+    /// Vertical distance from a window's bottom edge down to the lowest silhouette point of its
+    /// grab bar (end-knob bottom), in the same world units as <paramref name="halfHeightWorld"/>.
+    /// Uses <see cref="Solve"/>'s exact short-panel proportion so auto-open scene-floor clamping
+    /// keeps both the window's bottom controls (e.g. Victory's Continue button) and its grab bar
+    /// above the current scene height.
+    /// </summary>
+    internal static float BottomClearance(float halfHeightWorld, float worldScale)
+    {
+        float safeScale = Mathf.Max(worldScale, 1e-4f);
+        float panelHeight = Mathf.Max(halfHeightWorld, 0f) * 2f / safeScale;
+        float proportion = Mathf.Clamp(panelHeight / BarFullSizePanelHeightMeters,
+                                       MinBarProportion, 1f);
+        return (BarGapMeters + BarRadius * GrabBarMesh.DomeRadius) * proportion * safeScale;
+    }
 }

@@ -479,6 +479,10 @@ internal static class BoardTuningSampler
         // cannot express at all without this field.
         n += Fac(payload, ref i, NetProtocol.TuneFanFollowSmoothing,
                  CardsConfig.FanFollowSmoothing, Defaults.FanFollowSmoothing);
+        n += Fac(payload, ref i, NetProtocol.TuneFanRowGap,
+                 CardsConfig.FanRowGap, Defaults.FanRowGap);
+        n += Fac(payload, ref i, NetProtocol.TuneFanRowSpread,
+                 CardsConfig.FanRowSpread, Defaults.FanRowSpread);
 
         // ---- ANGLE fields (ids 192..200) ------------------------------------------------------
         n += Ang(payload, ref i, NetProtocol.TuneAssetPitch,
@@ -514,6 +518,8 @@ internal static class BoardTuningSampler
         n += Ang(payload, ref i, NetProtocol.TuneHandPinkySplay,
                  Hands.HandsConfig.GlovePinkyCounterAbduction,
                  Defaults.GlovePinkyCounterAbduction);
+        n += Ang(payload, ref i, NetProtocol.TuneFanPitchDegrees,
+                 CardsConfig.FanPitchDegrees, Defaults.FanPitchDegrees);
 
         // ---- COUNT fields (ids 224..225) ------------------------------------------------------
         n += Cnt(payload, ref i, NetProtocol.TuneFanMaxHandForCurve,
@@ -587,6 +593,10 @@ internal static class BoardTuningSampler
         // receiver ignores it turns check-wire-coverage.py green over a wrong picture.
         n += Bool8(payload, ref i, NetProtocol.TuneFanGazeBiasOn,
                    Cards.CardsConfig.FanGazeBias, Defaults.FanGazeBias);
+        n += Bool8(payload, ref i, NetProtocol.TuneFanRowsEnabledOn,
+                   Cards.CardsConfig.FanRowsEnabled, Defaults.FanRowsEnabled);
+        n += Cnt(payload, ref i, NetProtocol.TuneFanCardsPerRow,
+                 Cards.CardsConfig.FanCardsPerRow, Defaults.FanCardsPerRow);
 
         // Float249 is intentionally appended after all byte-count fields. The config
         // has no maximum; storing millimetres in one byte would change the owner's behavior.
@@ -932,6 +942,14 @@ internal readonly struct RemoteBoardTuning
     /// Wire id <see cref="NetProtocol.TuneFanGazeBiasOn"/>.</summary>
     public bool FanGazeBiasOn { get; }
 
+    /// <summary>[Cards] FanRowsEnabled — whether the owner splits long hands into stacked rows.
+    /// Wire id <see cref="NetProtocol.TuneFanRowsEnabledOn"/>.</summary>
+    public bool FanRowsEnabledOn { get; }
+
+    /// <summary>[Cards] FanCardsPerRow — maximum cards per row when multi-row mode is enabled,
+    /// clamped to 2..20. Wire id <see cref="NetProtocol.TuneFanCardsPerRow"/>.</summary>
+    public int FanCardsPerRow { get; }
+
     /// <summary>The owner's <c>[Hands] CurlProximal</c> in degrees, already clamped to their own
     /// 0..130 window. Wire id <see cref="NetProtocol.TuneHandCurlProximal"/>.</summary>
     public float HandCurlProximal { get; }
@@ -1017,6 +1035,14 @@ internal readonly struct RemoteBoardTuning
     /// <see cref="NetProtocol.TuneFanFollowSmoothing"/>.</summary>
     public float FanFollowSmoothing { get; }
     public float FanFollowDeadzone { get; }
+
+    /// <summary>[Cards] FanRowGap — vertical gap between stacked hand-fan rows as a fraction of
+    /// card height (0..0.8). Wire id <see cref="NetProtocol.TuneFanRowGap"/>.</summary>
+    public float FanRowGap { get; }
+
+    /// <summary>[Cards] FanRowSpread — horizontal spacing multiplier in the multi-row hand fan
+    /// (0.7..1.5). Wire id <see cref="NetProtocol.TuneFanRowSpread"/>.</summary>
+    public float FanRowSpread { get; }
 
     /// <summary>[Cards] InspectScale — how far a card GROWS while the owner holds it up to read it.
     /// The second factor of the held card's size; the first is <see cref="CardWidth"/>, and a
@@ -1112,6 +1138,10 @@ internal readonly struct RemoteBoardTuning
     public float FanStepDegreesDiscard { get; }
     /// <summary>[Cards] FanStepDegrees_Burnt.</summary>
     public float FanStepDegreesBurnt { get; }
+
+    /// <summary>[Cards] FanPitchDegrees — hand-fan reading pitch angle in degrees (-45..45).
+    /// Wire id <see cref="NetProtocol.TuneFanPitchDegrees"/>.</summary>
+    public float FanPitchDegrees { get; }
 
     // ---- COUNT dials -------------------------------------------------------------------------
     public int FanMaxHandForCurve { get; }
@@ -1242,6 +1272,10 @@ internal readonly struct RemoteBoardTuning
                              Defaults.SelectionReady_Enabled ? 1 : 0) != 0;
         FanGazeBiasOn = C(payload, len, NetProtocol.TuneFanGazeBiasOn,
                           Defaults.FanGazeBias ? 1 : 0) != 0;
+        FanRowsEnabledOn = C(payload, len, NetProtocol.TuneFanRowsEnabledOn,
+                             Defaults.FanRowsEnabled ? 1 : 0) != 0;
+        FanCardsPerRow = Mathf.Clamp(
+            C(payload, len, NetProtocol.TuneFanCardsPerRow, Defaults.FanCardsPerRow), 2, 20);
         // THE OWNER'S HAND, clamped to their own windows on THIS side (0..130 for the three curl
         // joints, -30..30 for the splay). Clamping here rather than in the renderer means every
         // consumer reads an angle the owner could actually have curled to, and a corrupt field
@@ -1311,6 +1345,10 @@ internal readonly struct RemoteBoardTuning
         FanFollowSmoothing = Mathf.Clamp(
             F(payload, len, NetProtocol.TuneFanFollowSmoothing, Defaults.FanFollowSmoothing),
             0f, 60f);
+        FanRowGap = Mathf.Clamp(
+            F(payload, len, NetProtocol.TuneFanRowGap, Defaults.FanRowGap), 0f, 0.8f);
+        FanRowSpread = Mathf.Clamp(
+            F(payload, len, NetProtocol.TuneFanRowSpread, Defaults.FanRowSpread), 0.7f, 1.5f);
         FanFollowDeadzone = NetProtocol.BoardTuneFloat(payload, 0, len,
             NetProtocol.TuneFanFollowDeadzone, Defaults.FanFollowDeadzone);
         FanGazeSmoothing = Mathf.Clamp(
@@ -1389,6 +1427,8 @@ internal readonly struct RemoteBoardTuning
                                   Defaults.FanStepDegrees_Discard);
         FanStepDegreesBurnt = A(payload, len, NetProtocol.TuneFanStepDegreesBurnt,
                                 Defaults.FanStepDegrees_Burnt);
+        FanPitchDegrees = Mathf.Clamp(
+            A(payload, len, NetProtocol.TuneFanPitchDegrees, Defaults.FanPitchDegrees), -45f, 45f);
 
         FanMaxHandForCurve = C(payload, len, NetProtocol.TuneFanMaxHandForCurve,
                                Defaults.FanMaxHandForCurve);

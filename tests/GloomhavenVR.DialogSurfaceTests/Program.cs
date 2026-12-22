@@ -131,6 +131,17 @@ internal static class Program
         manager.Show(); surface.Tick(); CanvasConversion.WorldCamera = head; surface.Tick();
         Check(CanvasConversion.Placements == 2 && CanvasConversion.Converts == 2,
             "a fresh pooled opening gets its own late-camera placement");
+        // Issue #32: confirmation opening down a steep gaze cannot place its bottom below the scene.
+        manager.Hide(); surface.Tick();
+        head.transform.position = new UnityEngine.Vector3(0f, 0.30f, 0f);
+        head.transform.forward = new UnityEngine.Vector3(0f, -0.8f, 0.6f);
+        ModalFallback.SceneFloorActive = true;
+        ModalFallback.SceneFloorPlaneY = 0f;
+        manager.Show(); surface.Tick();
+        var clamped = CanvasConversion.Last!;
+        float dialogHalfH = clamped.HostRect.rect.height * 0.5f * WorldUIConfig.CanvasScaleMm.Value * 0.001f * 0.7f;
+        Check(clamped.HostRect.position.y - dialogHalfH >= ModalFallback.SceneFloorPlaneY - 0.0001f,
+            "standalone confirmation auto-open keeps its bottom edge at or above the scene plane");
         surface.Shutdown();
     }
 }

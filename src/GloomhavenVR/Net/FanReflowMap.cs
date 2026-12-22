@@ -59,6 +59,38 @@ internal static class FanReflowMap
         return true;
     }
 
+    /// <summary>
+    /// Remap per-slot state in place through <paramref name="reflowFrom"/> (<c>newIndex -&gt; oldIndex</c>,
+    /// -1 = fresh slot) using caller-owned <paramref name="scratch"/> with zero heap allocations.
+    /// When <paramref name="unique"/> is true (for mutable reference objects such as per-card flights),
+    /// each source slot is moved at most once so two destination slots can never alias the same instance.
+    /// </summary>
+    internal static void Remap<T>(T[] values, T[] scratch, int oldCount, int newCount,
+        int[]? reflowFrom, T empty, bool unique = false)
+    {
+        int cap = values.Length;
+        int oldLimit = oldCount < cap ? (oldCount > 0 ? oldCount : 0) : cap;
+        int newLimit = newCount < cap ? (newCount > 0 ? newCount : 0) : cap;
+        for (int i = 0; i < oldLimit; i++)
+            scratch[i] = values[i];
+        for (int i = 0; i < cap; i++)
+        {
+            int from = reflowFrom != null && i < newLimit ? reflowFrom[i] : -1;
+            if (from >= 0 && from < oldLimit)
+            {
+                values[i] = scratch[from];
+                if (unique)
+                    scratch[from] = empty;
+            }
+            else
+            {
+                values[i] = empty;
+            }
+        }
+        for (int i = 0; i < oldLimit; i++)
+            scratch[i] = empty;
+    }
+
     private static int Seat(int index, int[]? order, int count, int omitted) => count > 0
         ? order![index] : omitted >= 0 && index >= omitted ? index + 1 : index;
 

@@ -456,15 +456,13 @@ internal static class SpawnRing
         // difference from multiplayer is where the angle comes from.
         bool solo = !probe.SessionOnline;
 
-        // NOBODY TO SIT ACROSS FROM YET. A seat needs either a peer's actual position (the good
-        // case) or at least the knowledge that a second participant exists (the index guess).
-        // Neither ⇒ keep the ordinary seat and let the caller retry; a placement made now would be
-        // a coin flip that the one allowed correction then has to undo.
-        if (!solo && probe.PeerPoses == 0 && probe.Participants <= 1)
-        {
-            HeadScratch.Clear();
-            return Outcome.PeersUnknown;
-        }
+        // NEVER LEAVE AN ONLINE PLAYER INSIDE THE DUNGEON WAITING FOR PEERS.
+        // Previously, online sessions with PeerPoses == 0 && Participants <= 1 returned
+        // Outcome.PeersUnknown and stayed on the board-blind 0.70 m table-edge fallback
+        // (inside the map!) for up to 30 s — e.g. when hosting before a peer connects, during a
+        // slow FFSNet join handshake, or when testing online alone. Now we seat immediately at
+        // the table edge via the deterministic index fallback (PeerCount = 0); VRRigDriver's one
+        // allowed correction still refines the azimuth as soon as a real peer pose arrives.
 
         if (!TryFootprint(focusPoint.y, out Footprint board))
         {
@@ -514,12 +512,14 @@ internal static class SpawnRing
         else
         {
             // BEST GUESS WHEN NOBODY HAS ARRIVED ON THE WIRE YET (we joined faster than the peers'
-            // 15 Hz rig packets, or the other participants are flat players who never send one).
-            // The deterministic participant index gives distinct azimuths WITHOUT any knowledge,
-            // laid out in the shared WORLD frame. The caller's one correction replaces it with a
-            // measured seat the instant a real peer pose lands.
-            angle = IndexFallbackAngle(baseYaw, localIndex, participants);
-            minGap = 360f / Mathf.Max(participants, 1);
+            // 15 Hz rig packets, we are the host waiting for peers to connect, or the other
+            // participants are flat players who never send one). The deterministic participant
+            // index gives distinct azimuths WITHOUT any knowledge, laid out in the shared WORLD
+            // frame, and puts the player outside the map immediately. The caller's one correction
+            // replaces it with a measured seat the instant a real peer pose lands.
+            int effectiveParticipants = Mathf.Max(participants, 1);
+            angle = IndexFallbackAngle(baseYaw, localIndex, effectiveParticipants);
+            minGap = effectiveParticipants > 1 ? 360f / effectiveParticipants : 360f;
             fallback = true;
             seat.PeerCount = 0;
         }

@@ -688,6 +688,32 @@ internal sealed class RemoteAvatar
     }
 
     /// <summary>
+    /// Geometry-only held-slot fallback for multi-row fan vacancy preservation during
+    /// <c>SelectAbilityCardsOrLongRest</c> (e.g. a peer controlling multiple heroes who switches
+    /// to their second hero while <see cref="RemoteBoardFocus.DisplayedActor"/> stays pinned to
+    /// their primary hero under the secrecy rule). Reads only the wire-carried positional index
+    /// and list length — never resolves card identity or opens any face gate.
+    /// </summary>
+    internal bool TryRawHeldFanVacancy(out int seat, out int listLength)
+    {
+        seat = -1;
+        listLength = 0;
+        if (!RevealGate.InScenario || !_target.HasHeldCard || _target.HasSecondHeldCard)
+            return false;
+        if (!RevealGate.IsSecretSelectionPhase && RemoteBoardFocus.DisplayedActor(this, out _) != null)
+            return false;
+        byte fanList = NetProtocol.IsFanSourcePile(FanSourceList)
+            ? FanSourceList
+            : NetProtocol.HeldFaceListHand;
+        if (!NetProtocol.HeldFaceNamesCard(_heldFaceCode)
+            || NetProtocol.HeldFaceList(_heldFaceCode) != fanList)
+            return false;
+        seat = NetProtocol.HeldFaceIndex(_heldFaceCode);
+        listLength = _heldFaceCount;
+        return seat >= 0 && listLength > 0;
+    }
+
+    /// <summary>
     /// WHICH ITEM THIS PEER IS HOLDING, for pose slot <paramref name="poseSlot"/> (1 or 2) — record
     /// 36's seat filtered to <see cref="NetProtocol.HeldFaceListItems"/>, handed back as the RAW
     /// <c>CInventory.AllItems</c> index the sender named plus the LENGTH it said that list had.

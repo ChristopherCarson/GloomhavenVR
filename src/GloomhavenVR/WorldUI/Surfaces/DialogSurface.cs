@@ -190,7 +190,12 @@ internal sealed class DialogSurface
         // middle of the view, which the raw gaze gives at any head pitch. The ruling constrains
         // the rotation; where the box lands is unchanged.
         Vector3 pos = h.position + h.forward * (0.75f * scale);
-        CanvasConversion.PlaceHost(_panel, pos, facing.Rotation, scale * 0.7f);
+        float dialogScale = scale * 0.7f;
+        float halfHeight = _panel.HostRect != null
+            ? _panel.HostRect.rect.height * 0.5f * WorldUIConfig.CanvasScaleMm.Value * 0.001f * dialogScale
+            : 0f;
+        ModalFallback.ClampAutoOpenBottomAboveScene(ref pos, halfHeight, scale, includeGrabBar: false);
+        CanvasConversion.PlaceHost(_panel, pos, facing.Rotation, dialogScale);
         _placed = true;
         HeadFacing.LogPlaced(Name, facing, pos,
             "along the RAW gaze at 0.75 m × scale — unchanged; only the rotation is constrained "

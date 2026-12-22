@@ -120,6 +120,8 @@ internal static partial class ModalFallback
             if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
             forward.Normalize();
             Vector3 target = head.transform.position + forward * (WindowDistanceMeters * reference);
+            Vector2 storyHalf = PanelWorldHalfSize(wp.Panel, reference * wp.ExtraScale);
+            ClampAutoOpenBottomAboveScene(ref target, storyHalf.y, reference, includeGrabBar: true);
             wp.Grab.ReadRoomMakingStart(out Vector3 from, out Quaternion fromRotation);
             wp.StoryRecoveryFlight = new StoryRecoveryFlight(wp.Window, wp.Panel, wp.Grab, kind,
                 online, online && SharedWindowMoves.Active, from, fromRotation, target,

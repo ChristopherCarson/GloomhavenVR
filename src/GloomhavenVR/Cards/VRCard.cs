@@ -1480,6 +1480,41 @@ internal sealed class VRCard : GrabbableBehaviour, IGrabHighlight, IPokeable, IG
 
     /// <summary>Unscaled seconds of release glide remaining (0 = none). See <see cref="OnRelease"/>.</summary>
     private float _releaseGlide;
+    internal bool IsReleaseGliding => _releaseGlide > 0f;
+
+    private bool _crossRowSortBoosted;
+    private bool _crossRowOrigOverride;
+    private int _crossRowOrigOrder;
+
+    /// <summary>
+    /// Temporarily lift this card's canvas sorting order while flying across multi-row fan rows
+    /// (<see cref="CardRowFlight.CrossRow"/>) so face text never clips behind resting rows.
+    /// Restores the prior sorting state cleanly when cleared or disabled.
+    /// </summary>
+    internal void SetCrossRowSortBoost(bool active, int extraOrder)
+    {
+        if (_canvas == null || _renderOnTop)
+            return;
+        if (active)
+        {
+            if (!_crossRowSortBoosted)
+            {
+                _crossRowOrigOverride = _canvas.overrideSorting;
+                _crossRowOrigOrder = _canvas.sortingOrder;
+                _crossRowSortBoosted = true;
+            }
+            _canvas.overrideSorting = true;
+            int target = _crossRowOrigOrder + Mathf.Max(1, extraOrder);
+            if (_canvas.sortingOrder < target)
+                _canvas.sortingOrder = target;
+        }
+        else if (_crossRowSortBoosted)
+        {
+            _canvas.overrideSorting = _crossRowOrigOverride;
+            _canvas.sortingOrder = _crossRowOrigOrder;
+            _crossRowSortBoosted = false;
+        }
+    }
 
     // ---------------------------------------------------------------- fly-to-pile --
 
@@ -2358,6 +2393,7 @@ internal sealed class VRCard : GrabbableBehaviour, IGrabHighlight, IPokeable, IG
                                      // arc re-stamps it on the next borrow (UpdateBrowser)
         _pop = 0f;
         _releaseGlide = 0f;
+        SetCrossRowSortBoost(false, 0);
         CancelFly(); // a parked/pooled card is never mid-flight
         // Issue 2: a parked/pooled card carries no half-finished appear/disappear into its next life.
         _vanishing = false;

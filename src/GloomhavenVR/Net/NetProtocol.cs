@@ -655,7 +655,61 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 778;
+    public const ushort ModBuild = 785;
+
+    // ModBuild785 — Update shipped hand-fan default pitch angle (Cards/FanPitchDegrees) from
+    //   12° to 20° per maintainer headset calibration (synced automatically via Defaults.*
+    //   for both local CardFan and sparse Record 28 RemoteHandFan default decoding).
+    // ModBuild784 — Spawn-ring & control-board arrival clearance follow-up (caught live on
+    //   Windows Virtual HMD testing of Build 783 + SpawnRing multiplayer audit):
+    //   * SpawnRing.SolveCore no longer stalls online players on Outcome.PeersUnknown inside
+    //     the dungeon when PeerPoses == 0 && Participants <= 1; seats immediately at the table
+    //     edge (PeerCount = 0) while keeping VRRigDriver's one peer-arrival correction active
+    //     (and skipping unnecessary re-yaw when a peer lands opposite our existing seat).
+    //   * Raised BoardPlacementPose.DefaultBoardClearanceMeters to 0.22 m with shared
+    //     ClearanceRadiusForApparentWidth + 5 mm push epsilon so angled boards and docked
+    //     discard/burn/items stacks clear stone dungeon walls with strict zero penetration.
+    //   * PlayTray tracks pre-SpawnRing emergency vertical clearance lifts (_arrivalVerticallyLifted)
+    //     and re-seats the board at chest height (-0.32 m) once SpawnRing moves the player to
+    //     their real table-edge seat instead of carrying an eye-level lift forward.
+    // ModBuild783 — Multi-row hand fan defaults (FanRowsEnabled=true, FanCardsPerRow=5) and
+    //   initial scenario-map exclusion for control-board spawns (live rigScale in FIXIERT
+    //   PlaceAtHead, BoardPlacementPose.KeepClearOfScenarioMap, ArrivalSeatGuard map check).
+    // ModBuild782 — Remote hand-fan per-card reorder & reflow choreography (FanReflowMap.Remap
+    //   + RemoteHandFan.RemapSlabMotion across CarryReorderedPoses and Rebuild).
+    // ModBuild781 — FrosthavenVR multi-row hand fan, choreography, insertion outline overlay,
+    //   pitch angle & curated VR Options parity (with defaults & Record 28 multiplayer sync):
+    //   * Ported HandFanRows, CardFanLayout and CardRowFlight (cross-row 0.34 s / 36 mm arc &
+    //     same-row 0.20 s slide), held-slot vacancy preservation, per-row toe-in & depth ordering,
+    //     close-range upper-row reading pitch, multi-row insertion guards, smoothed row-local
+    //     hover split, soft-deadzone fan root pose and configurable FanPitchDegrees (default 12°).
+    //   * Upgraded hand-fan insertion overlay (local + RemoteHandFan) to FrosthavenVR's 96x96
+    //     mipmapped SDF rounded-rect gold outline (1.07x) with panel-ladder depth ranking preserved.
+    //   * Added curated Board & cards > Hand fan (Handfächer) section (12 rows, FrosthavenVR order
+    //     & defaults) and synced the 5 new fan dials over Record 28 (ids 182, 183, 205, 240, 241).
+
+    // ModBuild780 — Issue #32 follow-up caught by live Windows SteamVR Virtual HMD testing:
+    //   * In 3D scenarios (VRModeStateMachine.ScenarioBoardExists), TryGetSceneHeightY now
+    //     clears the actual standing room wall/pillar height (max(BoardTopClearanceMeters * scale,
+    //     ScenarioWallTopWu = 4.2 wu)) above the orbit-focus floor plane instead of only the bare
+    //     floor plane (y=0), so auto-opened Victory Continue buttons and grab bars float cleanly
+    //     above the stone room walls at every zoom scale while map-table heights and manual user
+    //     drags below the scene remain untouched.
+    // ModBuild779 — resolve GitHub issues #31 and #32 sustainably:
+    //   * Issue #31 (MR passthrough clipping on recessed MenuDepth windows): give converted
+    //     panels carrying active MenuDepth content a shared opaque Blend One Zero MR backing
+    //     material with _ZWrite = 0 (synced in Update, LateUpdate, and MenuDepthSources
+    //     BeforeAnyCapture right after FlushPendingContent). Recessed MenuDepth heightfields
+    //     and behind-glass 3D characters are no longer clipped back to coplanar parchment by
+    //     the 2 mm MR backing plate, while opaque backing coverage, nearer physical occlusion,
+    //     and non-MenuDepth depth-writing plates remain unchanged.
+    //   * Issue #32 (auto-open window scene-height floor): limit auto-opened windows (including
+    //     Victory / ResultsPanel, tutorial level messages, confirmation dialogs, story recovery,
+    //     video, and late post-reveal downward fit growth on unmoved windows) so their bottom
+    //     edge and grab bar stay at or above the current scene height. ModBuild 351 eye-level
+    //     centering holds when already clear, shared multiplayer openings retain zoom-independent
+    //     captured references, and deliberate player/peer drags below the scene remain untouched.
+    //   * No wire format change.
 
     // ModBuild778 — restore converted panels cleanly at shutdown when Unity has
     // already destroyed their hosts. Retain both reveal diagnostics and the
@@ -29215,6 +29269,12 @@ internal static class NetProtocol
     /// </summary>
     public const byte TuneFanFollowSmoothing = 181;
 
+    /// <summary>[Cards] FanRowGap — vertical gap between stacked hand-fan rows as a fraction of card height.</summary>
+    public const byte TuneFanRowGap = 182;
+
+    /// <summary>[Cards] FanRowSpread — horizontal card spacing multiplier in the multi-row hand fan.</summary>
+    public const byte TuneFanRowSpread = 183;
+
     /// <summary>[Cards] RestStackSpacing — the same control for the short/long REST discs, as a
     /// multiple of that board's own rest-pad pitch. Successor to the retired per-board id 66; see
     /// <see cref="TuneButtonStackSpacing"/> for why it is a factor.</summary>
@@ -29272,6 +29332,9 @@ internal static class NetProtocol
     /// <summary>[Hands] GlovePinkyCounterAbduction — the little finger's splay at full curl, which
     /// is the one that reads as a mannered hand when it disagrees between two clients.</summary>
     public const byte TuneHandPinkySplay = 204;
+
+    /// <summary>[Cards] FanPitchDegrees — hand-fan reading pitch angle in degrees around its local horizontal axis.</summary>
+    public const byte TuneFanPitchDegrees = 205;
 
     // COUNT (1 B).
 
@@ -29446,6 +29509,12 @@ internal static class NetProtocol
     /// <para>[Cards] FanGazeBias.</para>
     /// </summary>
     public const byte TuneFanGazeBiasOn = 239;
+
+    /// <summary>[Cards] FanRowsEnabled — whether the owner splits long hands into multiple stacked rows.</summary>
+    public const byte TuneFanRowsEnabledOn = 240;
+
+    /// <summary>[Cards] FanCardsPerRow — maximum cards per row when multi-row hand fan is enabled.</summary>
+    public const byte TuneFanCardsPerRow = 241;
 
     /// <summary>
     /// RESERVED, AND NEVER LIVE — the id <see cref="TuneCardDustOn"/> was mistakenly given in

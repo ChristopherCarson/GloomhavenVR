@@ -342,6 +342,11 @@ internal static partial class VROptionsTab
                     Entries = new[]
                     {
                         new BoardRef("Cards", "CardWidth", perBoard: false),
+                        new BoardRef("Cards", "FanPitchDegrees", perBoard: false),
+                        new BoardRef("Cards", "FanRowsEnabled", perBoard: false),
+                        new BoardRef("Cards", "FanCardsPerRow", perBoard: false),
+                        new BoardRef("Cards", "FanRowGap", perBoard: false),
+                        new BoardRef("Cards", "FanRowSpread", perBoard: false),
                         new BoardRef("Cards", "FanPerCardStepDegrees", perBoard: false),
                         new BoardRef("Cards", "FanArcSweepDegrees", perBoard: false),
                         new BoardRef("Cards", "FanEffectiveRadius", perBoard: false),

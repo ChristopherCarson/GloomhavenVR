@@ -494,13 +494,15 @@ internal static partial class ModalFallback
             // (see TickPoseRePlace). Left INVALID on the rule-2 branch below — a verbatim stored
             // chain pose is authoritative and must never be recomputed.
             SpawnAnchor spawnAnchor = default;
+            bool openedFromUserChain = false;
             // Re-open reverted (user ruling 2026-08-04, same-day reversal): a fresh open of a
             // NON-level-message window ALWAYS runs the rule-1 gaze spawn below — it must land
             // in the view area, whatever pose the player had parked a previous instance at.
             // Only the level-message chain keeps verbatim pose continuity (its own ruling).
             if (isLevelMsg && TryGetChainPose(window, out Vector3 chainPos, out Quaternion chainRot,
-                    out string chainSetBy))
+                    out string chainSetBy, out bool chainUserPlaced))
             {
+                openedFromUserChain = chainUserPlaced;
                 // ModBuild 189 (yaw-only ruling): the chain POSITION is verbatim and authoritative —
                 // the player approved that exact spot by leaving the previous window there. The
                 // ORIENTATION is not the same kind of fact: the stored rotation is whatever the
@@ -511,6 +513,16 @@ internal static partial class ModalFallback
                 // just not tipped — and closes the one path by which a pitched window could still
                 // reach the player after the tilt term was removed.
                 chainRot = Upright(chainRot);
+                // Issue #32: if the previous tutorial window was auto-opened (not user-dragged),
+                // a taller subsequent window center-aligned on it must still keep its bottom and
+                // grab bar above the scene height. A user-dragged chain pose stays verbatim.
+                if (!chainUserPlaced)
+                {
+                    float chainScale = PanelLayout.WorldScale;
+                    Vector2 chainHalf = PanelWorldHalfSize(panel, chainScale * extraScale);
+                    ClampAutoOpenBottomAboveScene(ref chainPos, chainHalf.y, chainScale,
+                        includeGrabBar: true);
+                }
                 CanvasConversion.PlaceHost(panel, chainPos, chainRot,
                     PanelLayout.WorldScale * extraScale);
                 VRLog.Info("WorldUI", $"MODAL WINDOW: '{name}' (ID {window.ID}) re-floated at the stored " +
@@ -856,6 +868,7 @@ internal static partial class ModalFallback
                 // First-open pose fix: rule-1 spawns carry their placement inputs (rule-2 chain
                 // poses stay invalid → never re-placed); the latch arms the ONE re-place.
                 SpawnAnchor = spawnAnchor,
+                OpenedFromUserChain = openedFromUserChain,
                 // Item 6: reachable menus stay floated in parallel even when the game's single-window
                 // toggle hides a sibling; cache the CanvasGroup used to re-assert their visibility.
                 // ModBuild 180: in the 3D map room EVERY floated window is sticky — the game's
