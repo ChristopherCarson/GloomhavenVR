@@ -15,8 +15,14 @@ internal static class BoardPlacementPose
     /// <c>ModalFallback</c>'s measured 3.4–3.7 wu stone wall ceiling).</summary>
     internal const float DefaultScenarioWallTopWorld = 4.2f;
 
-    /// <summary>Default horizontal board front-to-back clearance radius, real metres.</summary>
-    internal const float DefaultBoardClearanceMeters = 0.18f;
+    /// <summary>Default horizontal board front-to-back clearance radius, real metres. Sized for
+    /// the angled control board (~0.50 m wide) plus its docked right-side pile stacks so neither
+    /// the frame nor the discard/burn/items stacks graze dungeon stone walls.</summary>
+    internal const float DefaultBoardClearanceMeters = 0.22f;
+
+    /// <summary>Small extra horizontal push past the exclusion boundary (5 mm) so a cleared board
+    /// is strictly outside <see cref="IsInsideScenarioMap"/> without float boundary chatter.</summary>
+    internal const float ClearancePushEpsilonMeters = 0.005f;
 
     /// <summary>Default vertical clearance below the tilted board centre, real metres.</summary>
     internal const float DefaultBoardBottomMeters = 0.16f;
@@ -24,6 +30,12 @@ internal static class BoardPlacementPose
     private const float MaxPullBackBehindHeadMeters = 0.05f;
     private const float MinSideReachMeters = 0.38f;
     private const float MaxClearedReachMeters = 0.90f;
+
+    /// <summary>Single shared horizontal clearance radius for a board of the given apparent width
+    /// (real metres), used identically by placement (<c>PlayTray.PlaceAtHead</c>) and arrival
+    /// inspection (<c>PlayTray.IsBoardInsideScenarioMap</c>).</summary>
+    internal static float ClearanceRadiusForApparentWidth(float apparentWidthMeters) =>
+        Mathf.Clamp(apparentWidthMeters * 0.44f, 0.18f, 0.28f);
 
     internal static Quaternion FacePlayer(Vector3 head, Vector3 board, Vector3 fallbackForward,
         float pitchDegrees)
@@ -92,6 +104,7 @@ internal static class BoardPlacementPose
 
         float scale = Mathf.Max(rigScale, 1e-4f);
         float expandWorld = DefaultWallMarginWorld + Mathf.Max(0f, boardRadiusMeters) * scale;
+        float pushEpsWorld = ClearancePushEpsilonMeters * scale;
         float exX = Mathf.Max(0f, mapOuterHalfWorld.x) + expandWorld;
         float exZ = Mathf.Max(0f, mapOuterHalfWorld.y) + expandWorld;
 
@@ -107,14 +120,14 @@ internal static class BoardPlacementPose
             if (headOutZ >= headOutX)
             {
                 float signZ = hz >= 0f ? 1f : -1f;
-                candidate.z = mapCenter.z + signZ * exZ;
+                candidate.z = mapCenter.z + signZ * (exZ + pushEpsWorld);
                 // Left tangent for a player facing the map along (0, 0, -signZ).
                 tangent = new Vector3(signZ, 0f, 0f);
             }
             else
             {
                 float signX = hx >= 0f ? 1f : -1f;
-                candidate.x = mapCenter.x + signX * exX;
+                candidate.x = mapCenter.x + signX * (exX + pushEpsWorld);
                 // Left tangent for a player facing the map along (-signX, 0, 0).
                 tangent = new Vector3(0f, 0f, -signX);
             }

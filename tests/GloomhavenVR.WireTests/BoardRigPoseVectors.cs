@@ -171,6 +171,10 @@ internal static class BoardRigPoseVectors
         t.True(fallback.z == 1, "vertical head and coincident board retain finite fallback");
 
         t.Case("board arrival: scenario map exclusion keeps spawning control board clear of map and walls");
+        t.Equal(0.18f, BoardPlacementPose.ClearanceRadiusForApparentWidth(0.30f), "small board clamps clearance radius to 0.18m floor");
+        t.True(Mathf.Abs(BoardPlacementPose.ClearanceRadiusForApparentWidth(0.50f) - 0.22f) < 1e-4f,
+            "standard 0.50m board maps to 0.22m clearance radius matching DefaultBoardClearanceMeters");
+        t.Equal(0.28f, BoardPlacementPose.ClearanceRadiusForApparentWidth(0.90f), "large board clamps clearance radius to 0.28m ceiling");
         Vector3 mapCenter = new(0f, 0f, 0f);
         Vector2 mapHalf = new(10f, 8f);
         float scale = 10f; // 1 m = 10 wu; SpawnRing seats player 0.35 m outside -> z = -11.5, y = 6.5
@@ -178,12 +182,12 @@ internal static class BoardRigPoseVectors
         // 1. Default SpawnRing seat (-0.45 left, -0.32 down, +0.28 forward) puts board at z = -8.7 (only 0.07 m outside hexes, inside wall/board margin).
         Vector3 southHead = new(0f, 6.5f, -11.5f);
         Vector3 defaultSeat = new(-4.5f, 3.3f, -8.7f);
-        t.True(BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out float penDefault) && penDefault > 0.15f,
+        t.True(BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out float penDefault) && penDefault > 0.20f,
             "default forward seat at 0.35m SpawnRing clearance overlaps expanded map/wall zone");
         t.True(BoardPlacementPose.KeepClearOfScenarioMap(southHead, ref defaultSeat, mapCenter, mapHalf, scale, out _),
             "KeepClearOfScenarioMap adjusts overlapping default spawn seat");
-        t.True(!BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out _),
-            "adjusted default spawn seat is strictly clear of map and walls");
+        t.True(!BoardPlacementPose.IsInsideScenarioMap(defaultSeat, mapCenter, mapHalf, scale, out float penAfter) && penAfter == 0f,
+            "adjusted default spawn seat is strictly clear of map and walls with zero penetration");
         float southReach = new Vector2(defaultSeat.x - southHead.x, defaultSeat.z - southHead.z).magnitude / scale;
         t.True(southReach >= 0.38f && southReach <= 0.70f,
             $"adjusted seat stays within comfortable reach ({southReach:F2}m)");
@@ -206,8 +210,8 @@ internal static class BoardRigPoseVectors
             "west-side in-map candidate clears map");
         t.True(!BoardPlacementPose.IsInsideScenarioMap(westSeat, mapCenter, mapHalf, scale, out _),
             "west-side adjusted seat is outside expanded X boundary");
-        t.True(westSeat.x <= -(mapHalf.x + BoardPlacementPose.DefaultWallMarginWorld + BoardPlacementPose.DefaultBoardClearanceMeters * scale) + 1e-4f,
-            "west-side board exits onto player's own west side (never across the map)");
+        t.True(westSeat.x <= -(mapHalf.x + BoardPlacementPose.DefaultWallMarginWorld + (BoardPlacementPose.DefaultBoardClearanceMeters + BoardPlacementPose.ClearancePushEpsilonMeters) * scale) + 1e-4f,
+            "west-side board exits onto player's own west side with safety epsilon (never across the map)");
 
         // 4. Already clear seat (outside footprint or above wall height) is untouched.
         Vector3 clearOutside = new(-4.5f, 3.3f, -11.5f);

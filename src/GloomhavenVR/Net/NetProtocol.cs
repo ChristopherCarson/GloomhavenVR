@@ -655,8 +655,25 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 783;
+    public const ushort ModBuild = 784;
 
+    // ModBuild784 — Spawn-ring & control-board arrival clearance follow-up (caught live on
+    //   Windows Virtual HMD testing of Build 783 + SpawnRing multiplayer audit):
+    //   * SpawnRing.SolveCore no longer stalls online players on Outcome.PeersUnknown inside
+    //     the dungeon when PeerPoses == 0 && Participants <= 1; seats immediately at the table
+    //     edge (PeerCount = 0) while keeping VRRigDriver's one peer-arrival correction active
+    //     (and skipping unnecessary re-yaw when a peer lands opposite our existing seat).
+    //   * Raised BoardPlacementPose.DefaultBoardClearanceMeters to 0.22 m with shared
+    //     ClearanceRadiusForApparentWidth + 5 mm push epsilon so angled boards and docked
+    //     discard/burn/items stacks clear stone dungeon walls with strict zero penetration.
+    //   * PlayTray tracks pre-SpawnRing emergency vertical clearance lifts (_arrivalVerticallyLifted)
+    //     and re-seats the board at chest height (-0.32 m) once SpawnRing moves the player to
+    //     their real table-edge seat instead of carrying an eye-level lift forward.
+    // ModBuild783 — Multi-row hand fan defaults (FanRowsEnabled=true, FanCardsPerRow=5) and
+    //   initial scenario-map exclusion for control-board spawns (live rigScale in FIXIERT
+    //   PlaceAtHead, BoardPlacementPose.KeepClearOfScenarioMap, ArrivalSeatGuard map check).
+    // ModBuild782 — Remote hand-fan per-card reorder & reflow choreography (FanReflowMap.Remap
+    //   + RemoteHandFan.RemapSlabMotion across CarryReorderedPoses and Rebuild).
     // ModBuild781 — FrosthavenVR multi-row hand fan, choreography, insertion outline overlay,
     //   pitch angle & curated VR Options parity (with defaults & Record 28 multiplayer sync):
     //   * Ported HandFanRows, CardFanLayout and CardRowFlight (cross-row 0.34 s / 36 mm arc &

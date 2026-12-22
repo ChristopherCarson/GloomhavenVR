@@ -469,6 +469,18 @@ internal sealed partial class VRRigDriver
                         && seat.TileCount > _ringTilesAtPlacement * RingFootprintGrowthFactor;
             if (!newPeer && !grew)
                 return; // nothing new to correct with — never re-write a settled seat
+
+            // Peer arrived opposite our existing table-edge seat (for example, host seated at
+            // the initial table-edge index fallback while waiting for a VR peer who then spawned
+            // 180deg across). Keep the player's current vantage untouched without re-yawing.
+            if (!grew && _ringSeatAngleValid
+                && Mathf.Abs(Mathf.DeltaAngle(_ringSeatAngleDegrees, seat.AngleDegrees)) < 15f
+                && !playerFraming.OverBoard)
+            {
+                _ringPeersAtPlacement = seat.PeerCount;
+                CloseRingWindow("a peer arrived opposite our existing table-edge seat — no move needed");
+                return;
+            }
         }
 
         Vector3 head = ApplyRingSeat(seat);

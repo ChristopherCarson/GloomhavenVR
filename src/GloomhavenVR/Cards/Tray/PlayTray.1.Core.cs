@@ -1862,8 +1862,9 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
         bool sizeSolved = TrySolveBoardScale(board, out float appliedScale, out string sizeSource,
                                              out float targetApparent);
         float clearanceRadius = sizeSolved
-            ? Mathf.Clamp(targetApparent * 0.35f, 0.14f, 0.24f)
+            ? BoardPlacementPose.ClearanceRadiusForApparentWidth(targetApparent)
             : BoardPlacementPose.DefaultBoardClearanceMeters;
+        bool mapVerticallyLifted = false;
         if (TryGetScenarioMapFootprint(out SpawnRing.Footprint scenarioMap))
         {
             Vector3 beforeClear = pos;
@@ -1871,11 +1872,13 @@ internal sealed partial class PlayTray : WorldUI.IPanelGrabOwner, WorldUI.IFurni
                     headT.position, ref pos, scenarioMap.Center, scenarioMap.OuterHalfWorld,
                     scale, out float penMeters, clearanceRadius))
             {
+                mapVerticallyLifted = pos.y > beforeClear.y + 0.05f * scale;
                 VRLog.Note("Cards", $"Control board spawn cleared scenario map " +
                     $"(penetration {penMeters:F2} m into footprint {scenarioMap.Center} ± {scenarioMap.OuterHalfWorld}): " +
                     $"{beforeClear} → {pos} at rig scale ×{scale:F2}.");
             }
         }
+        _arrivalVerticallyLifted = mapVerticallyLifted;
 
         _root.position = pos;
         // First spawn and B+Y reset face the seated player, including the default seat on

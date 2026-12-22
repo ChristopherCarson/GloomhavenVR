@@ -1394,6 +1394,7 @@ internal sealed partial class PlayTray
     private bool _arrivalHaveVersion;
     private int _arrivalVersion;
     private bool _arrivalFootprintSeen;
+    private bool _arrivalVerticallyLifted;
 
     /// <summary>Verdicts and corrections spent this arrival — both printed on every line, so
     /// "the guard never ran" and "the guard ran and found nothing" are different readings.</summary>
@@ -1409,6 +1410,7 @@ internal sealed partial class PlayTray
         _arrivalHaveVersion = false;
         _arrivalVersion = 0;
         _arrivalFootprintSeen = false;
+        _arrivalVerticallyLifted = false;
         _arrivalChecks = 0;
         _arrivalCorrections = 0;
     }
@@ -1430,7 +1432,7 @@ internal sealed partial class PlayTray
         if (!TryGetScenarioMapFootprint(out SpawnRing.Footprint scenarioMap))
             return false;
         float radiusMeters = TryGetApparentWidthPerScaleUnit(out float perUnit, out _, out _) && _root != null
-            ? Mathf.Clamp(perUnit * _root.localScale.x * 0.35f, 0.14f, 0.24f)
+            ? BoardPlacementPose.ClearanceRadiusForApparentWidth(perUnit * _root.localScale.x)
             : BoardPlacementPose.DefaultBoardClearanceMeters;
         return BoardPlacementPose.IsInsideScenarioMap(
             boardPos, scenarioMap.Center, scenarioMap.OuterHalfWorld, rigScale,
@@ -1452,6 +1454,7 @@ internal sealed partial class PlayTray
             _arrivalArmed = true;
             _arrivalHaveVersion = false;
             _arrivalFootprintSeen = false;
+            _arrivalVerticallyLifted = false;
             _arrivalChecks = 0;
             _arrivalCorrections = 0;
         }
@@ -1512,7 +1515,8 @@ internal sealed partial class PlayTray
                                     ? "the scenario map tiles arrived (verifying the board sits clear of the map)"
                                     : "the rig moved the player (spawn-ring seat, its one correction, or "
                                       + "the first-pose recenter)",
-                            mayCorrect: true);
+                            mayCorrect: true,
+                            originChanged: originChanged);
         if (_arrivalChecks >= MaxArrivalChecks)
             _arrivalArmed = false;
     }
@@ -1523,7 +1527,8 @@ internal sealed partial class PlayTray
     /// inside a method a reader (or scripts/check-hw-verify.py) would take for per-frame chatter —
     /// it fires at most <see cref="MaxArrivalChecks"/> times per scenario arrival.
     /// </summary>
-    private void EvaluateArrivalSeat(Camera head, int version, string stage, bool mayCorrect)
+    private void EvaluateArrivalSeat(Camera head, int version, string stage, bool mayCorrect,
+                                     bool originChanged = false)
     {
         if (_root == null)
             return;
@@ -1544,6 +1549,10 @@ internal sealed partial class PlayTray
         bool tooFar = outMeters > maxReach;
         bool behind = Mathf.Abs(bearing) > maxBearing;
         bool insideMap = IsBoardInsideScenarioMap(_root.position, rigScale, out float mapPenMeters);
+        // When a pre-SpawnRing map-clearance fallback lifted the board vertically (e.g. above eye
+        // level while the player was still on the temporary board-blind fallback), re-seat at normal
+        // chest height once the rig moves the player out to their real table-edge SpawnRing seat.
+        bool staleVerticalLift = originChanged && _arrivalVerticallyLifted;
 
         // THE DIALS MUST NOT FIGHT EACH OTHER. The first seat is itself authored from
         // [Cards] Spawn{Side,Forward,Down}Meters, so a player who widens those past the guard's own
@@ -1557,7 +1566,7 @@ internal sealed partial class PlayTray
 
         string verdict;
         string after = string.Empty;
-        if (!tooFar && !behind && !insideMap)
+        if (!tooFar && !behind && !insideMap && !staleVerticalLift)
         {
             verdict = "BESIDE THE PLAYER — nothing to correct";
         }
@@ -1566,7 +1575,8 @@ internal sealed partial class PlayTray
             string wrong = tooFar && behind ? "OUT OF REACH AND BEHIND THE PLAYER"
                          : tooFar ? "OUT OF REACH"
                          : behind ? "BEHIND THE PLAYER"
-                         : $"INSIDE THE SCENARIO MAP ({mapPenMeters:F2} m penetration)";
+                         : insideMap ? $"INSIDE THE SCENARIO MAP ({mapPenMeters:F2} m penetration)"
+                         : "CARRIED A PRE-SPAWNRING EMERGENCY VERTICAL MAP-CLEARANCE LIFT";
             if (insideMap && (tooFar || behind))
                 wrong += $" AND INSIDE THE SCENARIO MAP ({mapPenMeters:F2} m penetration)";
             if (!mayCorrect)
@@ -1576,7 +1586,7 @@ internal sealed partial class PlayTray
                         + "player, which is what keeps this out of the automatic recall the "
                         + "2026-08-03 ruling removed";
             }
-            else if (!insideMap && seatOutsideItsOwnBounds)
+            else if (!insideMap && !staleVerticalLift && seatOutsideItsOwnBounds)
             {
                 verdict = wrong + " — NOT corrected: the configured first seat is itself "
                         + $"{seatReach:F2} m out at {seatBearing:F0}deg ([Cards] Spawn"
