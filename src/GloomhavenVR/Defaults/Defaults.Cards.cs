@@ -419,7 +419,7 @@ internal static partial class Defaults
     internal const float FanFaceViewer = 1f;                                                          // => [Cards] FanFaceViewer
     internal const float FanGazeApexFollow = 1f;                                                      // => [Cards] FanGazeApexFollow
     internal const float FanGazeSmoothing = 6f;                                                       // => [Cards] FanGazeSmoothing
-    internal const float FanPitchDegrees = 12f;                                                       // => [Cards] FanPitchDegrees
+    internal const float FanPitchDegrees = 20f;                                                       // => [Cards] FanPitchDegrees
     internal const bool FanRowsEnabled = true;                                                        // => [Cards] FanRowsEnabled
     internal const int FanCardsPerRow = 5;                                                            // => [Cards] FanCardsPerRow
     internal const float FanRowGap = 0.12f;                                                           // => [Cards] FanRowGap

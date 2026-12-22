@@ -655,8 +655,11 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 784;
+    public const ushort ModBuild = 785;
 
+    // ModBuild785 — Update shipped hand-fan default pitch angle (Cards/FanPitchDegrees) from
+    //   12° to 20° per maintainer headset calibration (synced automatically via Defaults.*
+    //   for both local CardFan and sparse Record 28 RemoteHandFan default decoding).
     // ModBuild784 — Spawn-ring & control-board arrival clearance follow-up (caught live on
     //   Windows Virtual HMD testing of Build 783 + SpawnRing multiplayer audit):
     //   * SpawnRing.SolveCore no longer stalls online players on Outcome.PeersUnknown inside

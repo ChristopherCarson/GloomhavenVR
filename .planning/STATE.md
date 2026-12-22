@@ -1,3 +1,11 @@
+**Default hand-fan pitch angle updated to 20°, Build785, 2026-12-22.**
+
+Follow-up from the maintainer's physical headset verification of Build 784 ("Sehr gut!"):
+- Updated `Defaults.FanPitchDegrees` in `Defaults/Defaults.Cards.cs` from `12f` to `20f` to match the maintainer's verified live Windows calibration (`BepInEx/config/dev.gloomhavenvr.cards.cfg`: `FanPitchDegrees = 20`, `FanRowsEnabled = true`, `FanCardsPerRow = 5`, `FanRowGap = 0.12`, `FanRowSpread = 1`).
+- Both sparse Record 28 `BoardTuning` sampling/decoding and `RemoteHandFan` read `Defaults.FanPitchDegrees` directly, preserving 1:1 multiplayer parity; bumped `NetProtocol.ModBuild` to `785` so peers agree on the omitted-field pitch default; updated `tests/GloomhavenVR.WireTests/HandFanRowsVectors.cs` default expectations and added `20°` to the `AvatarMirror` pitch recovery grid.
+
+Class B (bounded default calibration; fresh Class C 299/299 local baseline inherited from Build 781 `a34b1a318` and live Windows Virtual HMD 33/33 stereo proof inherited from Build 784 `1cd5ce7e1`). Validation (`2m48s` total): strict `scripts/ci-build.sh Release` (9.83s, 0/0) and `Debug` (9.91s, 0/0); **16/16 `--group source`** PASS (15.2s, `.planning/debug/test-runs/20261222-134733-2755eca6/results.json`: `remote-defaults` 100/100, `wire-coverage` 200/0 PENDING, `tune-fields` 151/137, `options-coverage` 89/89); `GloomhavenVR.WireTests` **345,905 assertions PASS** (0 failures); **4/4 directly affected `--group local`** suites PASS (122.5s, `.planning/debug/test-runs/20261222-134758-49c41281/results.json`: `vr-options`, `player-settings-help`, `remote-mirror-read-runtime`, `card-selection-remote-runtime`). Hardware limit: `20°` pitch itself was validated in-headset by the maintainer on Windows config; fresh-profile default load at `20°` without an existing `cards.cfg` follows the same verified `Defaults.*` path proven for Build 784.
+
 **Spawn-ring & control-board arrival clearance verified live on Windows Virtual HMD, Build784, 2026-12-22.**
 
 Live Windows RTX 4090 Virtual HMD verification of Build 782 + Build 783 (`build783-fixes-verify`) and a follow-up `SpawnRing` multiplayer audit caught three real arrival defects that are now fixed and live-verified in Build 784:

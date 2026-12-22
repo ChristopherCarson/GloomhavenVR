@@ -282,17 +282,17 @@ internal static class HandFanRowsVectors
         t.Wire(goldenAssembled, assembled, asmLen, "assembled bytes match hand-derived golden vector for ids 182/183/205/240/241");
         Near(t, NetProtocol.BoardTuneFactor(assembled, 0, asmLen, NetProtocol.TuneFanRowGap, 0.12f), 0.16f, "decoded TuneFanRowGap == 0.16");
         Near(t, NetProtocol.BoardTuneFactor(assembled, 0, asmLen, NetProtocol.TuneFanRowSpread, 1.0f), 1.18f, "decoded TuneFanRowSpread == 1.18");
-        Near(t, NetProtocol.BoardTuneAngle(assembled, 0, asmLen, NetProtocol.TuneFanPitchDegrees, 12f), 28f, "decoded TuneFanPitchDegrees == +28°");
-        t.Equal(1, NetProtocol.BoardTuneCount(assembled, 0, asmLen, NetProtocol.TuneFanRowsEnabledOn, 0), "decoded TuneFanRowsEnabledOn == 1");
-        t.Equal(4, NetProtocol.BoardTuneCount(assembled, 0, asmLen, NetProtocol.TuneFanCardsPerRow, 7), "decoded TuneFanCardsPerRow == 4");
+        Near(t, NetProtocol.BoardTuneAngle(assembled, 0, asmLen, NetProtocol.TuneFanPitchDegrees, 20f), 28f, "decoded TuneFanPitchDegrees == +28°");
+        t.Equal(1, NetProtocol.BoardTuneCount(assembled, 0, asmLen, NetProtocol.TuneFanRowsEnabledOn, 1), "decoded TuneFanRowsEnabledOn == 1");
+        t.Equal(4, NetProtocol.BoardTuneCount(assembled, 0, asmLen, NetProtocol.TuneFanCardsPerRow, 5), "decoded TuneFanCardsPerRow == 4");
 
         // Negative pitch golden vector: -18.00° -> round(-1800) = -1800 = 0xF8F8 (LE: F8 F8), prefixed by field count 01.
         byte[] negPitch = Hex.Bytes("01 CD F8 F8");
-        Near(t, NetProtocol.BoardTuneAngle(negPitch, 0, negPitch.Length, NetProtocol.TuneFanPitchDegrees, 12f), -18f,
+        Near(t, NetProtocol.BoardTuneAngle(negPitch, 0, negPitch.Length, NetProtocol.TuneFanPitchDegrees, 20f), -18f,
             "negative pitch -18.0° decodes exact from signed int16 0xF8F8");
 
-        // Absent fields resolve to shipped defaults (12°, true, 5, 0.12, 1.0).
-        Near(t, NetProtocol.BoardTuneAngle(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanPitchDegrees, 12f), 12f, "absent pitch defaults to 12°");
+        // Absent fields resolve to shipped defaults (20°, true, 5, 0.12, 1.0).
+        Near(t, NetProtocol.BoardTuneAngle(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanPitchDegrees, 20f), 20f, "absent pitch defaults to 20°");
         t.Equal(1, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowsEnabledOn, 1), "absent rows defaults to true");
         t.Equal(5, NetProtocol.BoardTuneCount(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanCardsPerRow, 5), "absent cards-per-row defaults to 5");
         Near(t, NetProtocol.BoardTuneFactor(Array.Empty<byte>(), 0, 0, NetProtocol.TuneFanRowGap, 0.12f), 0.12f, "absent row-gap defaults to 0.12");
@@ -300,7 +300,7 @@ internal static class HandFanRowsVectors
 
         t.Case("hand-fan pitch & AvatarMirror reflection recovery across pitch x biasYaw grid");
         Vector3 away = new Vector3(0.15f, -0.20f, 0.50f).normalized;
-        foreach (float pitch in new[] { -45f, -18f, 0f, 12f, 28f, 45f })
+        foreach (float pitch in new[] { -45f, -18f, 0f, 12f, 20f, 28f, 45f })
         {
             foreach (float biasYaw in new[] { -20f, 0f, 20f })
             {
