@@ -6,11 +6,19 @@ namespace ScenarioRuleLibrary
     internal sealed class CPlayerActor : CActor
     {
         internal readonly string Name;
+        internal int ID;
         internal bool ListedMine;
         internal bool IsUnderMyControl;
         internal bool IsDead;
         internal bool ControlledByAbility;
         internal CPlayerActor(string name, bool mine) { Name = name; ListedMine = mine; }
+    }
+    internal sealed class CHeroSummonActor : CActor { internal CPlayerActor Summoner = null!; }
+    // Rules-side turn and hand-over state, written by the native SRL in the real game.
+    internal static class GameState
+    {
+        internal static bool OverridingCurrentActor;
+        internal static CActor? TurnActor;
     }
     internal class CPhase
     {
@@ -48,10 +56,19 @@ internal sealed class CardsHandManager
 }
 internal sealed class Choreographer
 {
+    internal enum ChoreographerStateType { NA, WaitingForTileSelected }
+    internal sealed class CWaitState { internal ChoreographerStateType m_State; }
     internal static Choreographer s_Choreographer = null!;
     internal CMessageData? LastMessage;
     internal int OnSwitchHandCalls;
     internal int UpdateBlockers;
+    // Native acting figure and seat test: m_CurrentActor follows the replicated
+    // UpdateCurrentActor message; the seat property is the game's own answer.
+    internal CActor? CurrentActor;
+    internal bool ThisPlayerHasTurnControl;
+    internal CWaitState? m_WaitState;
+    internal CPlayerActor? CurrentPlayerActor =>
+        CurrentActor is CHeroSummonActor summon ? summon.Summoner : CurrentActor as CPlayerActor;
     internal void AddUpdateBlocker() => UpdateBlockers++;
     internal void RemoveUpdateBlocker() => UpdateBlockers--;
 }
@@ -84,11 +101,21 @@ namespace GloomhavenVR.WorldUI
 {
     internal static class ModalFallback { internal static bool BlockingWindowModalActive; }
 }
+namespace GloomhavenVR.Core.Events
+{
+    internal static class VRModeStateMachine
+    {
+        // The production table lists five hex-pick wait states; one suffices for this boundary.
+        internal static bool IsTargetingState(Choreographer.ChoreographerStateType state) =>
+            state == Choreographer.ChoreographerStateType.WaitingForTileSelected;
+    }
+}
 namespace GloomhavenVR.Board
 {
-    internal static class CharacterFocus
+    internal static partial class CharacterFocus
     {
         // External focus boundary: no focus override in this card-selection reproduction.
+        // ProductionFocus.cs supplies the real TurnActor, TurnOwnerOf and PinnedActor.
         internal static CardsHandUI? PresentedHand(CardsHandUI? hand) => hand;
     }
 }
@@ -98,6 +125,7 @@ namespace GloomhavenVR.Cards
     {
         internal static CActor? Selected;
         internal static CardsHandUI? Decision;
+        private static int _commandedActorLogged;
 #if NATIVE_STORY_PROOF
         private static float _storyDelayFirstSeen;
         private static bool StoryDisplayDelayIsAlive(StoryController? story)
@@ -112,7 +140,14 @@ namespace GloomhavenVR.Cards
         internal static CActor? SelectedActor() => Selected;
         internal static bool ControlsActor(CPlayerActor? actor) => actor != null && actor.ListedMine;
         internal static bool IsLocalHand(CardsHandUI hand) => ControlsActor(hand.PlayerActor);
-        internal static CardsHandUI? DecidingHand() => Decision;
+        // The production DecidingHand chain runs; its modal members are native-window ports.
+        // Decision stands for any genuine open modal flow (take-damage is the first member).
+        internal static CardsHandUI? TakeDamageHand() => Decision;
+        internal static CardsHandUI? ActionSelectionHand() => null;
+        internal static CardsHandUI? ItemPickHand() => null;
+        internal static CardsHandUI? LoseRewardPickHand() => null;
+        internal static CardsHandUI? InitiativeAdjustHand() => null;
+        internal static string DescribeConfirmGate() => "fixture ready button";
         internal static string ActorLabel(CPlayerActor actor) => actor.Name;
         internal static CardHandMode Mode(CardsHandUI hand) => hand.currentMode;
         internal static bool IsShortRestChoosing(CardsHandUI hand) => false;
@@ -167,6 +202,8 @@ namespace GloomhavenVR.Cards
         internal bool Queued => _selSwitchQueued;
         internal float ExitHeldSince => _overlayExitHeldSince;
         internal (int holds, int flights)? LoggedExit => _loggedOverlayExit;
+        // The hand every commit seam and the keycap status read (production CurrentHand).
+        internal CardsHandUI? GameHand => CurrentHand();
         internal void Tick()
         {
 #if NATIVE_STORY_PROOF

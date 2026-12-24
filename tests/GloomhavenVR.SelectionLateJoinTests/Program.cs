@@ -20,6 +20,9 @@ internal static class Program
         PhaseManager.PhaseType = CPhase.PhaseType.SelectAbilityCardsOrLongRest;
         CardsGameApi.Selected = _foreign;
         CardsGameApi.Decision = null;
+        GameState.OverridingCurrentActor = false;
+        GameState.TurnActor = null;
+        _foreign.ID = 11; _mine.ID = 22;
         ModalFallback.BlockingWindowModalActive = false;
 #if NATIVE_STORY_PROOF
         Singleton<StoryController>.Instance = new StoryController();
@@ -38,6 +41,57 @@ internal static class Program
     private static void Check(bool ok, string message) { _assertions++; if (!ok) throw new InvalidOperationException(message); }
     private static void Frame(CardsDriver driver) { Time.frameCount++; Time.unscaledTime += .02f; driver.Tick(); }
     private static void QueueRepair(CardsDriver driver) { driver.Tick(); Frame(driver); Frame(driver); Check(driver.Queued && CardActionQueue.Actions.Count == 1, "Persistent latejoin foreign presenter must queue one native repair"); }
+    // A teammate's turn, mid-action: its native Show presented THEIR hand on every client, and
+    // their card (CAbilityControlActor) has just handed the action to a character of ours.
+    private static CardsDriver Commanded()
+    {
+        var driver = Reset();
+        PhaseManager.PhaseType = CPhase.PhaseType.Action;
+        _foreign.IsUnderMyControl = false;
+        GameState.TurnActor = _foreign;
+        GameState.OverridingCurrentActor = true;
+        var choreographer = Choreographer.s_Choreographer;
+        choreographer.CurrentActor = _mine;
+        choreographer.ThisPlayerHasTurnControl = true;
+        choreographer.m_WaitState = new Choreographer.CWaitState { m_State = Choreographer.ChoreographerStateType.WaitingForTileSelected };
+        return driver;
+    }
+    private static void CommandedAction()
+    {
+        var driver = Commanded();
+        Check(ReferenceEquals(driver.GameHand, _myHand), "A character commanded on a teammate's turn must present its own hand, or its confirm is unreachable");
+        Check(ReferenceEquals(GloomhavenVR.Board.CharacterFocus.PinnedActor, _mine), "The commanded character's hex pick must pin the view to it");
+        for (int i = 0; i < 20; i++) Check(ReferenceEquals(driver.GameHand, _myHand), "The claim must hold for the whole hand-over");
+        Check(VRLog.Lines.Count(line => line.Contains("COMMANDED ACTION")) == 1, "The hand-over must be reported once, not per frame");
+        GameState.OverridingCurrentActor = false; Choreographer.s_Choreographer.CurrentActor = _foreign;
+        Check(driver.GameHand == null && GloomhavenVR.Board.CharacterFocus.PinnedActor == null, "The end of the hand-over must return the board to the game's presented hand");
+        Check(VRLog.Lines.Count(line => line.Contains("COMMANDED ACTION")) == 2, "The end of the hand-over must be reported once");
+
+        driver = Commanded(); GameState.OverridingCurrentActor = false; Choreographer.s_Choreographer.CurrentActor = _foreign;
+        Choreographer.s_Choreographer.ThisPlayerHasTurnControl = false;
+        Check(driver.GameHand == null && VRLog.Lines.Count == 0, "An ordinary teammate turn must keep presenting no hand and report nothing");
+        driver = Commanded(); Choreographer.s_Choreographer.ThisPlayerHasTurnControl = false;
+        Check(driver.GameHand == null, "The seat the game is not asking must not be offered the commanded character");
+        driver = Commanded(); _mine.ListedMine = false; _mine.IsUnderMyControl = true;
+        Check(driver.GameHand == null, "A character this client does not own must never be claimed on the native flag alone");
+        driver = Commanded(); _mine.IsDead = true;
+        Check(driver.GameHand == null, "An exhausted character must not be claimed");
+        driver = Commanded(); Choreographer.s_Choreographer.CurrentActor = new CHeroSummonActor { Summoner = _mine };
+        Check(driver.GameHand == null, "Only a commanded player character has a hand to present");
+        driver = Commanded(); CardsHandManager.Instance.CardHandsUI.Remove(_myHand);
+        Check(driver.GameHand == null, "A missing native hand must not be claimed");
+
+        driver = Commanded(); _foreign.ListedMine = true;
+        Check(CardsGameApi.DecidingHand() == null && ReferenceEquals(driver.GameHand, _foreignHand),
+            "When this client also owns the turn, the turn owner's presented hand must stay");
+        Check(ReferenceEquals(GloomhavenVR.Board.CharacterFocus.PinnedActor, _foreign), "The existing turn-owner pin must be unchanged");
+        driver = Commanded();
+        var other = new CPlayerActor("other", true) { ID = 33 };
+        var otherHand = new CardsHandUI(other);
+        CardsHandManager.Instance.CardHandsUI.Add(otherHand);
+        CardsGameApi.Decision = otherHand;
+        Check(ReferenceEquals(driver.GameHand, otherHand), "A genuine modal decision must outrank the commanded hex pick");
+    }
     private static void Main()
     {
         var driver = Reset();
@@ -112,6 +166,8 @@ internal static class Program
         CardActionQueue.Pump(); Frame(driver);
         Check(ReferenceEquals(CardsHandManager.Instance.CurrentHand, replacementHand), "Queued repair must follow the fresh actor rather than the stale assignment");
         Check(driver.Wanted == 3 && VRLog.Lines.Single().Contains("'replacement'"), "The recovered overlay and lifecycle report must both identify the fresh native hand");
+
+        CommandedAction();
 
 #if NATIVE_STORY_PROOF
         // Paired763: the hidden original intro remains visible to native state,

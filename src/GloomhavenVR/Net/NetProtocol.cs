@@ -655,7 +655,19 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 789;
+    public const ushort ModBuild = 790;
+
+    // ModBuild790 — Multiplayer soft-lock when another player's card hands the action to one
+    //   of your characters (the Voidwarden's "an ally performs …" abilities, CAbilityControlActor
+    //   with the default UseControllingActorPlayerControl=false). The game hands over the acting
+    //   figure but never switches the presented hand, so the commanded player's board resolved
+    //   "no hand" and hid Confirm/Undo/Skip while the game waited on exactly that player.
+    //   CardsGameApi.CommandedActorHand now claims that character's hand as the last entry of the
+    //   deciding-hand chain, only on the seat the game is asking and only when the game presents
+    //   this client no hand of its own; CharacterFocus.PinnedActor pins the view to it during its
+    //   hex pick. Single player and one-player-owns-both are unchanged. No wire layout change.
+    //   Source-proven against the decompiled game and rule data; not yet reproduced with two
+    //   players — grep 'COMMANDED ACTION' in the commanded player's log.
 
     // ModBuild789 — The phase paper ("Round N", "X's Turn") is seated and faced about the
     //   player's own up under a world tilt, and follows the tilt swing while it is shown, so

@@ -66,7 +66,9 @@ internal static class CardsGameApi
     /// click-gate is bound to (<see cref="ActionSelectionHand"/>), the actor owing an item
     /// surrender (<see cref="ItemPickHand"/>), the local anchor for a party reward forfeit
     /// (<see cref="LoseRewardPickHand"/>) and the actor stepping through the boots' ± phase
-    /// (<see cref="InitiativeAdjustHand"/>). <see cref="ActiveHand"/> names nobody: it is
+    /// (<see cref="InitiativeAdjustHand"/>), and — last, and only where the game presents this
+    /// client no hand of its own — the character a card played on SOMEBODY ELSE'S turn has handed
+    /// the action to (<see cref="CommandedActorHand"/>). <see cref="ActiveHand"/> names nobody: it is
     /// <c>CardsHandManager.CurrentHand</c>, whatever character tab the game last happened to
     /// switch to — which is exactly why it can be STALE (the reason three of the entries above
     /// exist at all). So "the chain claimed it" and "the fallback produced it" are two different
@@ -83,7 +85,126 @@ internal static class CardsGameApi
         ?? ActionSelectionHand()
         ?? ItemPickHand()
         ?? LoseRewardPickHand()
-        ?? InitiativeAdjustHand();
+        ?? InitiativeAdjustHand()
+        ?? CommandedActorHand();
+
+    /// <summary>Stable id of the character <see cref="CommandedActorHand"/> last announced a claim
+    /// for (0 = none), so its evidence line is one edge per hand-over and never per frame.</summary>
+    private static int _commandedActorLogged;
+
+    /// <summary>
+    /// THE HAND OF A CHARACTER OF OURS THAT ANOTHER PLAYER'S CARD HAS HANDED THE ACTION TO — the
+    /// Voidwarden's "an ally performs …" abilities (<c>CAbilityControlActor</c>).
+    ///
+    /// <para>REPORT (contributor, 2026-12-24, verbatim): "It's specific to using the VoidWarden.
+    /// Some of the VoidWardens cards allow another player to attack. When such a card is used, the
+    /// other chosen player can select a target on the game board, but their dashboard never gives
+    /// them the 'confirm targets' button, so the game is softlocked."</para>
+    ///
+    /// <para>ROOT CAUSE, read off the game's own source. Two facts that are each correct and that
+    /// nothing joined:</para>
+    /// <list type="number">
+    /// <item><b>The game hands the ACTION over, and never the HAND.</b>
+    ///   <c>CAbilityControlActor.ApplyToActor</c> calls
+    ///   <c>GameState.OverrideCurrentActorForOneAction</c> (CAbilityControlActor.cs:181), which sets
+    ///   <c>s_CurrentActor</c> and <c>OverridingCurrentActor</c> and broadcasts
+    ///   <c>CUpdateCurrentActor_MessageData</c> (GameState.cs:3478-3480). Every client applies that
+    ///   as <c>m_CurrentActor = …</c> and nothing else (Choreographer.cs:10622) — there is no
+    ///   <c>SwitchHand</c> in it. The presented hand is still the one the turn opened with:
+    ///   <c>CardsHandManager.Show(playerActor2, ActionSelection, …)</c> (Choreographer.cs:4022) runs
+    ///   on EVERY client with no ownership test and ends in <c>SwitchHand</c>
+    ///   (CardsHandManager.cs:755, :613). So on the commanded player's machine
+    ///   <see cref="ActiveHand"/> is the VOIDWARDEN's hand for the whole action.</item>
+    /// <item><b>The mod maps a hand it may not drive to "no hand".</b>
+    ///   <c>CardsDriver.CurrentHand</c> is <c>DecidingHand() ?? ActiveHand()</c> behind
+    ///   <see cref="IsLocalHand"/>, so a teammate's hand answers null — correctly — and
+    ///   <c>PlayTray.TickStatus</c> then hides all three keycaps, because each of them starts with
+    ///   <c>hand != null</c> (confirm, undo, skip).</item>
+    /// </list>
+    /// <para>Meanwhile the game itself IS waiting on that player. The commanded character keeps its
+    /// owner's <c>IsUnderMyControl</c> (GameState.cs:3441-3466 only reassigns it when the card sets
+    /// <c>UseControllingActorPlayerControl</c>), so <c>Choreographer.ThisPlayerHasTurnControl</c>
+    /// (Choreographer.cs:557-580) is true there: the board click is accepted — the reported "can
+    /// select a target" — and <c>ReadyButton.CheckButtonInteractability</c> (ReadyButton.cs:501)
+    /// arms the game's own "Confirm targets" (Choreographer.cs:4907). Flat multiplayer therefore
+    /// works; only the VR board had nothing to press.</para>
+    ///
+    /// <para>WHICH CARDS. Read from the game's rule data (DLC_JoTL_Global.ruleset). The Voidwarden
+    /// cards whose <c>ControlActor</c> ability targets an ALLY — Wicked Scratch ("one ally performs
+    /// Attack 3") is the level-1 example, with Signs of the Void, Black Boon, Lure of the Void,
+    /// Spirit Hunger and others — leave <c>UseControllingActorPlayerControl</c> at its default
+    /// false (CAbilityControlActor.cs:35, never assigned by its constructor), so the ALLY's player
+    /// decides: this case. Gift of the Void and Stand Fast set it true, and the cards that control
+    /// an ENEMY take the controlling actor's flag (GameState.cs:3459-3462); in both the
+    /// Voidwarden's player decides, his own hand is the presented one, and nothing was
+    /// broken.</para>
+    ///
+    /// <para>THE CLAIM, every clause load-bearing:</para>
+    /// <list type="bullet">
+    /// <item><c>GameState.OverridingCurrentActor</c> — the flow discriminator: a card has handed the
+    ///   action over. One static read, false for all of ordinary play.</item>
+    /// <item><c>Choreographer.CurrentActor</c> is a living <c>CPlayerActor</c> — the figure the game
+    ///   is asking, exactly as <see cref="InitiativeAdjustHand"/> resolves its own.</item>
+    /// <item><b>This seat is the one being asked</b> — <c>ThisPlayerHasTurnControl</c>, the very
+    ///   property the game arms its confirm on, AND <see cref="ControlsActor"/>, the partitioned
+    ///   ownership list. Both: the first is false for the ally's owner under
+    ///   <c>UseControllingActorPlayerControl</c>, the second is false for the Voidwarden's player
+    ///   there, whose flag the game sets on a character that is not his.</item>
+    /// <item><b>The game presents this client no hand of its own.</b> This is what keeps the claim
+    ///   from changing anything that worked. When one player owns both characters — and offline,
+    ///   where every merc is ours — the presented hand is the turn owner's and the board must KEEP
+    ///   it: user ruling, quoted on <c>Board.CharacterFocus.TurnActor</c> ("dies zählt aber noch als
+    ///   der Zug des Characters der dies ausgelöst hat, daher sollen während dessen auch die
+    ///   jeweiligen Karten liegen bleiben"). The keycaps already work there, since that hand is
+    ///   non-null.</item>
+    /// </list>
+    /// <para>So it can only ever turn <c>CurrentHand()</c>'s null into the hand of the character
+    /// the game is asking. Last in the chain: every entry above it is a modal decision that
+    /// outranks a hex pick.</para>
+    ///
+    /// <para>EVIDENCE AND ITS LIMIT. Source-proven end to end; NOT reproduced (it needs two
+    /// players) and not log-confirmed. The line below is the falsifier: on the commanded player's
+    /// log it must appear when the ally action opens, and the keycap lines must follow it.</para>
+    ///
+    /// <para>REJECTED: dropping the <c>hand != null</c> terms in <c>PlayTray.TickStatus</c>. The
+    /// keycaps would then appear on whatever character the selection floor happens to show, which
+    /// breaks "one character owns the confirm" (user, ModBuild 84) for a player holding two
+    /// characters. REJECTED: switching the game's hand (<c>SwitchHand</c>) — that writes game UI
+    /// state from presentation code, on a client the game deliberately left alone.</para>
+    /// </summary>
+    internal static CardsHandUI? CommandedActorHand()
+    {
+        CardsHandUI? claimed = null;
+        Choreographer c = Choreographer.s_Choreographer;
+        if (GameState.OverridingCurrentActor
+            && c != null && c.CurrentActor is CPlayerActor actor && !actor.IsDead
+            && c.ThisPlayerHasTurnControl && ControlsActor(actor))
+        {
+            CardsHandUI? presented = ActiveHand();
+            if (presented == null || !IsLocalHand(presented))
+            {
+                CardsHandManager manager = CardsHandManager.Instance;
+                CardsHandUI hand = manager != null ? manager.GetHand(actor) : null!;
+                claimed = hand != null ? hand : null;
+            }
+        }
+
+        int id = claimed != null ? claimed.PlayerActor.ID : 0;
+        if (id != _commandedActorLogged)
+        {
+            _commandedActorLogged = id;
+            string line = claimed != null
+                ? "COMMANDED ACTION: another player's card handed the action to " +
+                  $"'{ActorLabel(claimed.PlayerActor)}', which this client controls, while the game " +
+                  "still presents the acting player's hand. The control board now presents this " +
+                  "character so its confirm/undo/skip keycaps are reachable (the game's own " +
+                  $"button: {DescribeConfirmGate()})."
+                : "COMMANDED ACTION: ended — the board follows the game's presented hand again.";
+            // HW-VERIFY: edge-only. The first half of the evidence for the Voidwarden soft-lock.
+            VRLog.Note("Cards", line);
+        }
+        return claimed;
+    }
 
     /// <summary>
     /// The hand the game's ACTION-SELECTION click-gate is bound to. During the

@@ -14,6 +14,7 @@ FIXTURES = ("GloomhavenVR.ActiveDismissTests", "GloomhavenVR.SelectionLateJoinTe
 SOURCES = (
     "Cards/CardsGameApi.cs", "Cards/Patches/ActiveDismissConfirmation.cs",
     "Cards/Driver/CardsDriver.6.Flows.cs", "Cards/Driver/CardsDriver.2.Update.cs",
+    "Board/CharacterFocus.cs",
 )
 
 

@@ -533,7 +533,10 @@ internal static class CharacterFocus
     /// <item><b>The acting CHARACTER is one of mine</b> — <see cref="TurnActor"/>
     ///   (<c>Choreographer.CurrentPlayerActor</c>, Choreographer.cs:474-488, which maps a
     ///   <c>CHeroSummonActor</c> to its <c>Summoner</c>), alive, and <c>IsUnderMyControl</c> when
-    ///   online. This is the clause the two failed ModBuilds (137, 138) were missing.</item>
+    ///   online. This is the clause the two failed ModBuilds (137, 138) were missing. Since 2026-12
+    ///   it has a second source for the one case where the TURN is a teammate's but the hex pick is
+    ///   mine — a character of mine that the teammate's card handed the action to
+    ///   (<c>Cards.CardsGameApi.CommandedActorHand</c>).</item>
     /// </list>
     ///
     /// <para>WHY CLAUSE 1 ALONE WOULD REPEAT THE 137/138 MISTAKE. The wait state is the SHARED,
@@ -619,6 +622,22 @@ internal static class CharacterFocus
                 // clause degenerates to "a player character is acting" — which is what keeps an
                 // enemy's turn (CurrentPlayerActor null) from pinning anything in single player.
                 CPlayerActor? acting = TurnActor;
+                // …OR ONE OF MINE THAT ANOTHER PLAYER'S CARD HAS HANDED THE ACTION TO (2026-12, the
+                // Voidwarden "an ally performs …" soft-lock — Cards.CardsGameApi.CommandedActorHand
+                // carries the report and the derivation). The TURN then belongs to the teammate
+                // who played the card, so the term above answers "not mine" and nothing pinned —
+                // while the hex pick, and its confirm, belong to my character. Without this a
+                // player who was watching the teammate's cards when his own figure was commanded
+                // would stay on that view with the keycaps hidden: the ModBuild-139 dead end,
+                // reached from the other side. The claim is non-null only on the seat being asked
+                // (it requires ThisPlayerHasTurnControl and local ownership itself). Offline it
+                // cannot change this clause: there, whenever a player character is acting,
+                // TurnActor is already non-null and ours, so the fallback is never consulted.
+                if (acting == null || !CardsGameApi.ControlsActor(acting))
+                {
+                    CardsHandUI? commanded = CardsGameApi.CommandedActorHand();
+                    acting = commanded != null ? commanded.PlayerActor : null;
+                }
                 if (acting == null || acting.IsDead)
                     return null;
                 if (!CardsGameApi.ControlsActor(acting)) // F5: partitioned list

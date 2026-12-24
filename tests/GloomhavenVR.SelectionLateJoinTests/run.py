@@ -7,6 +7,11 @@ does not run the game-owned ownership callback or render headset pixels. The loc
 and native card-commit gate with explicit GUI/roster/scheduler ports. Hardware
 logs and the retained original decompile establish that callback's foreign-hand
 output; the fixture supplies it and executes the actual mod recovery end to end.
+
+It also executes the production deciding-hand chain, CurrentHand and the focus pin
+for an action another player's card hands to a local character (the Voidwarden's
+"an ally performs ..." abilities). The native hand-over state is a declared port;
+which hand the board's commit seams then read is production code.
 """
 import argparse
 import hashlib
@@ -34,6 +39,12 @@ def method(source, signature):
     return source[start:end]
 
 
+def expression(source, signature):
+    """An expression-bodied member, retained verbatim through its terminating semicolon."""
+    start = source.index(signature)
+    return source[start:source.index(';', start) + 1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native-story', action='store_true',
@@ -49,18 +60,24 @@ def main():
     api_path = ROOT / 'src/GloomhavenVR/Cards/CardsGameApi.cs'
     flow_path = ROOT / 'src/GloomhavenVR/Cards/Driver/CardsDriver.6.Flows.cs'
     update_path = ROOT / 'src/GloomhavenVR/Cards/Driver/CardsDriver.2.Update.cs'
-    api, flow, update = (p.read_text() for p in (api_path, flow_path, update_path))
-    api_signatures = ['internal static CardsHandUI? ActiveHand(', 'internal static CPlayerActor? SelectionHandDrift(', 'internal static bool SwitchHandTo(']
+    focus_path = ROOT / 'src/GloomhavenVR/Board/CharacterFocus.cs'
+    api, flow, update, focus = (p.read_text() for p in (api_path, flow_path, update_path, focus_path))
+    api_signatures = ['internal static CardsHandUI? ActiveHand(', 'internal static CPlayerActor? SelectionHandDrift(', 'internal static bool SwitchHandTo(',
+                      'internal static CardsHandUI? CommandedActorHand(']
     driver_signatures = ['private void PumpSelectionHandSwitch(', 'private void UpdateWantedSlots(', 'private bool PlacementIsOffered(']
     if args.native_story:
         api_signatures.append('internal static bool IsCardCommitBlocked(')
         driver_signatures.append('private void UpdateOverlayGate(')
-    api_methods = '\n'.join(method(api, s) for s in api_signatures)
+    api_methods = '\n'.join(method(api, s) for s in api_signatures) + '\n' + expression(api, 'internal static CardsHandUI? DecidingHand(')
     driver_methods = '\n'.join(method(flow, s) for s in driver_signatures) + '\n' + method(update, 'private CardsHandUI? CurrentHand(')
+    focus_members = '\n'.join((method(focus, 'internal static CPlayerActor? TurnActor'),
+                               expression(focus, 'private static CPlayerActor? TurnOwnerOf('),
+                               method(focus, 'internal static CPlayerActor? PinnedActor')))
     assert 'PumpSelectionHandSwitch();' in method(update, 'private void TickInteractionsAndStatus(')
-    (project / 'ProductionApi.cs').write_text('using System.Collections.Generic; using ScenarioRuleLibrary; namespace GloomhavenVR.Cards; internal static partial class CardsGameApi {\n' + api_methods + '\n}')
+    (project / 'ProductionApi.cs').write_text('using System.Collections.Generic; using ScenarioRuleLibrary; using GloomhavenVR.Core; namespace GloomhavenVR.Cards; internal static partial class CardsGameApi {\n' + api_methods + '\n}')
     (project / 'ProductionDriver.cs').write_text('using ScenarioRuleLibrary; using UnityEngine; using GloomhavenVR.Core; namespace GloomhavenVR.Cards; internal sealed partial class CardsDriver {\n' + driver_methods + '\n}')
-    (run / 'source-manifest.json').write_text(json.dumps({str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in (api_path, flow_path, update_path)}, indent=2) + '\n')
+    (project / 'ProductionFocus.cs').write_text('using ScenarioRuleLibrary; using GloomhavenVR.Cards; using GloomhavenVR.Core.Events; namespace GloomhavenVR.Board; internal static partial class CharacterFocus {\n' + focus_members + '\n}')
+    (run / 'source-manifest.json').write_text(json.dumps({str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in (api_path, flow_path, update_path, focus_path)}, indent=2) + '\n')
     if args.native_story:
         native_path = ROOT / 'decompiled/GH.Runtime/StoryController.cs'
         native = native_path.read_text()
@@ -99,6 +116,10 @@ def main():
         ('live-queue-revalidation', 'ProductionDriver.cs', 'CPlayerActor? fresh = CardsGameApi.SelectionHandDrift();', 'CPlayerActor? fresh = drift;', 'Queued recovery must revalidate'),
         ('modal-admission', 'ProductionDriver.cs', 'if (WorldUI.ModalFallback.BlockingWindowModalActive)', 'if (bool.Parse("false"))', 'A genuine blocking modal must defer'),
         ('native-decision', 'ProductionApi.cs', 'if (DecidingHand() != null)', 'if (bool.Parse("false"))', 'A genuine deciding flow must retain'),
+        ('commanded-claim', 'ProductionApi.cs', '?? CommandedActorHand();', ';', "must present its own hand"),
+        ('commanded-seat', 'ProductionApi.cs', '&& c.ThisPlayerHasTurnControl && ControlsActor(actor))', '&& ControlsActor(actor))', 'The seat the game is not asking'),
+        ('commanded-turn-owner-hand', 'ProductionApi.cs', 'if (presented == null || !IsLocalHand(presented))', 'if (bool.Parse("true"))', "the turn owner's presented hand must stay"),
+        ('commanded-pin', 'ProductionFocus.cs', 'acting = commanded != null ? commanded.PlayerActor : null;', 'acting = null;', 'must pin the view'),
     ]
     if args.native_story:
         controls += [
