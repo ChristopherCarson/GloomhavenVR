@@ -324,15 +324,11 @@ internal sealed class HexHintFacing
             // of the head, slightly below the gaze center, at a fixed distance × diorama scale.
             Transform h = head.transform;
             float worldScale = PanelLayout.WorldScale;
-            // Sideways rides the head's RIGHT flattened into the horizontal plane, so a
-            // lateral offset does not drift up/down when the player looks up or down.
-            Vector3 flatRight = h.right;
-            flatRight.y = 0f;
-            flatRight = flatRight.sqrMagnitude > 1e-6f ? flatRight.normalized : Vector3.right;
-            Vector3 targetPos = h.position
-                                + h.forward * (FollowDistance * worldScale)
-                                - Vector3.up * (FollowDrop * worldScale)
-                                + flatRight * (FollowSide * worldScale);
+            // The hover card is private: compute the historic gaze-relative spot in the
+            // player's level frame, then carry it back with the world tilt. The control
+            // board's fixed dock is not moved and the held-prop branch above still wins.
+            Vector3 targetPos = PrivateViewTilt.ReadingSpot(h.position, h.forward, h.right,
+                WindowTilt.Swing, FollowDistance * worldScale, FollowDrop * worldScale, FollowSide * worldScale);
             Quaternion targetRot = FaceHead(targetPos, h.position);
             readingSpot = targetPos;
 
@@ -513,13 +509,7 @@ internal sealed class HexHintFacing
     /// <summary>Upright orientation facing the head (uGUI front toward the viewer → +Z away).</summary>
     private static Quaternion FaceHead(Vector3 hostPos, Vector3 headPos)
     {
-        Vector3 away = hostPos - headPos;
-        away.y = 0f;
-        if (away.sqrMagnitude < 1e-4f)
-            away = Vector3.forward;
-        else
-            away.Normalize();
-        return Quaternion.LookRotation(away, Vector3.up);
+        return PrivateViewTilt.Facing(hostPos - headPos, WindowTilt.Swing);
     }
 
     /// <summary>

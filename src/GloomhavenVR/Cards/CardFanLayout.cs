@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace GloomhavenVR.Cards;
 
@@ -15,6 +16,60 @@ internal static class CardFanLayout
     internal const float ReferenceAspect = 88f / 63.5f;
     internal const float InsertionGlowScale = 1.07f;
     private const float HalfEyeSeparation = 0.035f;
+
+    /// <summary>
+    /// The fan's reading frame. Its forward is away from the eye; its up follows the head,
+    /// not the world or the palm. The world-up fallback only applies when the head-up axis
+    /// is parallel to the sight line (directly overhead); a second fallback handles a
+    /// world-upright head looking straight up. Keep this vector math shared with the mirror
+    /// and standalone tests: Quaternion.LookRotation itself is a Unity native ECall.
+    /// </summary>
+    internal static void ReadingFrame(Vector3 away, Vector3 headUp, out Vector3 forward,
+        out Vector3 right, out Vector3 up)
+    {
+        forward = away.normalized;
+        headUp = headUp.sqrMagnitude > 1e-8f ? headUp.normalized : Vector3.up;
+        right = Vector3.Cross(headUp, forward);
+        if (right.sqrMagnitude <= 1e-6f)
+            right = Vector3.Cross(Vector3.up, forward);
+        if (right.sqrMagnitude <= 1e-6f)
+            right = Vector3.Cross(Vector3.forward, forward);
+        right.Normalize();
+        up = Vector3.Cross(forward, right);
+    }
+
+    internal static Vector3 ReadingUp(Vector3 headUp)
+        => headUp.sqrMagnitude > 1e-8f ? headUp.normalized : Vector3.up;
+
+    /// <summary>Recover the fan's optional gaze yaw and signed reading pitch from its live
+    /// basis. The mirror applies the opposite yaw and the same pitch to its reflected head.</summary>
+    internal static void ReadingAngles(Vector3 away, Vector3 headUp, Vector3 fanForward, Vector3 fanRight,
+        out float biasYaw, out float pitch)
+    {
+        biasYaw = 0f;
+        pitch = 0f;
+        if (away.sqrMagnitude <= 1e-6f)
+            return;
+        ReadingFrame(away, headUp, out Vector3 forward, out Vector3 right, out _);
+        headUp = ReadingUp(headUp);
+        if (Mathf.Abs(Vector3.Dot(forward, headUp)) > 0.9995f)
+            return;
+        Vector3 baseRightH = Vector3.ProjectOnPlane(right, headUp);
+        Vector3 rootRightH = Vector3.ProjectOnPlane(fanRight, headUp);
+        if (baseRightH.sqrMagnitude <= 1e-6f || rootRightH.sqrMagnitude <= 1e-6f)
+            return;
+        biasYaw = Vector3.SignedAngle(baseRightH, rootRightH, headUp);
+        Vector3 unpitchedFwd = Rotate(forward, headUp, biasYaw * Mathf.Deg2Rad);
+        Vector3 unpitchedRight = Rotate(right, headUp, biasYaw * Mathf.Deg2Rad);
+        pitch = -Vector3.SignedAngle(unpitchedFwd, fanForward, unpitchedRight);
+    }
+
+    private static Vector3 Rotate(Vector3 value, Vector3 axis, float radians)
+    {
+        float c = Mathf.Cos(radians);
+        float s = Mathf.Sin(radians);
+        return value * c + Vector3.Cross(axis, value) * s + axis * (Vector3.Dot(axis, value) * (1f - c));
+    }
 
     private static float Clearance(float width) => Math.Max(DepthClearance, width * (0.00155f / 0.0635f));
 

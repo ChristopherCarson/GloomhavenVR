@@ -271,13 +271,14 @@ internal static partial class VROptionsTab
             LocKey = "comfort",
             Sections = new CuratedSection[]
             {
-                // THE "Tisch & Welt" SECTION IS GONE ENTIRELY, one 2026-08 user ruling at a time,
-                // and it is worth writing down that all three rows died of the SAME cause — the
-                // player already had a better, direct control for each:
+                // THE "Tisch & Welt" SECTION IS GONE ENTIRELY, one 2026-08 user ruling at a time.
+                // Two of its three rows died of the SAME cause — the player already had a better,
+                // direct control for each — and the third was parked with its feature:
                 //   * "Tischgröße" ([Rig] WorldScale) — duplicated the two-hand pinch gesture and
                 //     read as having no effect; the entry is a documented legacy no-op now.
-                //   * "Weltneigung" ([Rig] WorldTiltDegrees) — removed with the parked world tilt
-                //     (VRRigDriver.WorldTilt.cs); reviving that feature restores this row too.
+                //   * "Weltneigung" ([Rig] WorldTiltDegrees) — removed with the world tilt when it
+                //     was parked (VRRigDriver.WorldTilt.cs). REVIVED 2026-12: the row is back,
+                //     under "Welt greifen" below, where the reason for that placement is written.
                 //   * "Tischhöhe" ([Comfort] TableHeightOffset) — removed with the setting itself:
                 //     stick flight (Rig/Flight.cs) plus the world grab let the player put their
                 //     eyes anywhere, so a dial that nudged the RECENTER height was a second, worse
@@ -337,6 +338,17 @@ internal static partial class VROptionsTab
                         new("Comfort", "VerticalDrag", "vr_o_vdrag"),
                         new("Comfort", "RotateEnabled", "vr_o_rotate"),
                         new("Comfort", "ScaleEnabled", "vr_o_scale"),
+                        // THE WORLD TILT IS BACK (2026-12; parked 2026-08 — history on the banner
+                        // in Rig/VRRigDriver.WorldTilt.cs). A contributor asked for it by name:
+                        // "Under the VR Options in game menu, I would like a 'World Tilt' option".
+                        // It sits HERE rather than under a re-created "Tisch & Welt" heading: that
+                        // section's other two rows stay gone (note at the top of this category),
+                        // a heading for one row is what the 2026-08-22 audit argued against, and
+                        // this section already holds the other "how the world sits in front of
+                        // you" rows. Unlike those two, the tilt has NO gesture or stick behind it
+                        // — this row is its only control — so the "the player already had a
+                        // better, direct control" reason that removed them does not apply to it.
+                        new("Rig", "WorldTiltDegrees", "vr_o_worldtilt"),
                         // THE TWO ZOOM BOUNDS WENT BACK TO ERWEITERT (2026-09-05). Audit 05 §2.1
                         // had promoted them as "direct neighbours of 'Welt skalieren'", and the
                         // user has now ruled against exactly that argument, asked as a question:

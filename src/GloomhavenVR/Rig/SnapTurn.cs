@@ -52,6 +52,28 @@ internal sealed class SnapTurn : MonoBehaviour
     private const float SnapRearmThreshold = 0.3f;
     private const float SmoothDeadzone = 0.2f;
 
+    /// <summary>
+    /// Smooth turn's deadzone WHILE THE WORLD IS TILTED (2026-12).
+    ///
+    /// <para>REPORT (contributor, tilted headset round, verbatim): "When the world is tilted, I
+    /// would like a little deadzone for the left and right rotation of the world since moving
+    /// the camera up and down is almost always also creating a tiny bit of rotation."</para>
+    ///
+    /// <para>CAUSE. Rise/sink and smooth turn share this stick ([Comfort] TurnStickVertical),
+    /// and <see cref="LiftWedge"/> deliberately lets both run in the band 0.20 &lt; |x| ≤ 0.55 —
+    /// its own doc records that a thumb pushing "up" routinely carries 0.2–0.3 of sideways. At
+    /// tilt 0 that is a slow yaw nobody reported. Tilted, even a small yaw is more noticeable
+    /// against the fixed tilted plane; keep incidental lift motion below the turn deadzone.</para>
+    ///
+    /// <para>0.35 clears that 0.2–0.3 slop with margin and is still half of Snap's 0.70 engage
+    /// threshold. The response is re-based on it, so turning starts from zero speed at the
+    /// edge and reaches the same full speed at full deflection — no step. NOT A BLOCK: the
+    /// standing ruling that turning is never suppressed is about consumers taking the axis
+    /// away; this only moves where a deliberate push begins, and only while tilted. Untilted,
+    /// Snap mode and the scroll gate's own thresholds are untouched.</para>
+    /// </summary>
+    private const float TiltedSmoothDeadzone = 0.35f;
+
     internal static SnapTurn? Instance { get; private set; }
 
     private bool _armed = true;
@@ -145,7 +167,8 @@ internal sealed class SnapTurn : MonoBehaviour
         // release edge and its two exits are ScrollTurnGate's; the re-arm threshold handed to it
         // is the deflection THIS mode already treats as no input, so "the axis is back at rest"
         // never means something the mode itself would have turned on.
-        float rearm = mode == TurnMode.Snap ? SnapRearmThreshold : SmoothDeadzone;
+        float smoothDeadzone = VRRigDriver.WorldTiltActive ? TiltedSmoothDeadzone : SmoothDeadzone;
+        float rearm = mode == TurnMode.Snap ? SnapRearmThreshold : smoothDeadzone;
         bool scrollOwnsStick = UiScrollFocus.IsScrolling(hand);
         if (!_scrollGate.Evaluate(scrollOwnsStick, x, hand.Thumbstick.y, rearm))
         {
@@ -171,9 +194,9 @@ internal sealed class SnapTurn : MonoBehaviour
         else // Smooth
         {
             float ax = Mathf.Abs(x);
-            if (ax <= SmoothDeadzone)
+            if (ax <= smoothDeadzone)
                 return;
-            float response = (ax - SmoothDeadzone) / (1f - SmoothDeadzone);
+            float response = (ax - smoothDeadzone) / (1f - smoothDeadzone);
             // Turning is a tracking-space comfort control, independent of the game's
             // animation clock. Preserve its speed while a game/menu clock is paused.
             Turn(rig, Mathf.Sign(x) * response * ComfortSettings.SmoothTurnSpeed.Value * Time.unscaledDeltaTime);
@@ -186,10 +209,13 @@ internal sealed class SnapTurn : MonoBehaviour
         Camera? head = VRRigDriver.HeadCamera;
         Vector3 pivot = head != null ? head.transform.position : rig.position;
         rig.RotateAround(pivot, Vector3.up, degrees);
-        // World tilt: the whole scene just yawed under the player, so the tilt-toward
-        // axis must co-rotate THIS frame — an eased catch-up would read as the horizon
-        // slowly rolling right after every turn (comfort: see VRRigDriver.TickWorldTilt).
-        VRRigDriver.NotifyTiltAxisSnap("stick turn");
+        // A stick turn rotates the existing tilted plane about world up. The rig-yaw part
+        // of the tilt axis co-rotates automatically; do NOT notify TiltAxisSnap here.
+        // That event used to consume the entire head-vs-aim yaw error in LateUpdate: a
+        // player looking off-board saw the world abruptly re-plane to their face before
+        // the smooth turn started (and every smooth frame would repeat it). Demeo instead
+        // turns on the already fixed plane, tied to the world tilt. Recenter still owns
+        // its explicit re-aim; stick turns never read or reset the head-local aim.
         // Tutorial camera step: a stick turn (snap = one full step, smooth = per-frame
         // degrees, both arrive here) is camera familiarization for the tutorial bridge
         // (Compat.TutorialVR; cold path = two static reads outside tutorials).

@@ -10,7 +10,9 @@ Tracked device samples, configuration, game mode, notification sinks and the
 unrelated scenario tilt/clamp policy are declared fixture ports. The actual
 production gesture ownership, deadzones, exponential smoothing, turn pivot,
 scroll latch and Debug guards execute directly. Three independently reverted
-clock expressions must fail their corresponding paused-motion assertion. A
+clock expressions must fail their corresponding paused-motion assertion. The
+tilted smooth and snap cases also keep a fixed, off-head plane; restoring the
+old stick re-aim notification must fail their explicit no-re-aim assertion. A
 compilation error or unrelated assertion is never a passing causal control.
 
 The proof covers paused comfort motion and preserved ownership semantics. It

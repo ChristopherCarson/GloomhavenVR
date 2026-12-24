@@ -706,5 +706,7 @@
     <Compile Include="$(RepoRoot)src/GloomhavenVR/Cards/HandFanRows.cs" Link="cards/HandFanRows.cs" />
     <Compile Include="$(RepoRoot)src/GloomhavenVR/Cards/CardRowFlight.cs" Link="cards/CardRowFlight.cs" />
     <Compile Include="HandFanRowsVectors.cs" />
+    <Compile Include="$(RepoRoot)src/GloomhavenVR/WorldUI/Grab/PrivateViewTilt.cs" Link="worldui/PrivateViewTilt.cs" />
+    <Compile Include="PrivateViewTiltVectors.cs" />
   </ItemGroup>
 </Project>

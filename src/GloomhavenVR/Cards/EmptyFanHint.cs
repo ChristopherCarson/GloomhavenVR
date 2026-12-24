@@ -323,7 +323,7 @@ internal sealed class EmptyFanHint
             {
                 float pitch = CardsConfig.FanPitchDegrees != null
                     ? CardsConfig.FanPitchDegrees.Value : Defaults.FanPitchDegrees;
-                _root.transform.rotation = CardFan.FanReadingRotation(away, pitch);
+                _root.transform.rotation = CardFan.FanReadingRotation(away, pitch, head.transform.up);
             }
         }
         return true;

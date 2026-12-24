@@ -84,7 +84,7 @@ namespace GloomhavenVR.Rig;
 /// moving the rig root does not change by definition. The LateUpdate world-tilt pass does write
 /// <c>rig.position</c>, but RELATIVELY — it rotates whatever position the rig currently has around
 /// a pivot — so it composes with a flight step instead of discarding it (and it is inert at tilt 0,
-/// which is where the parked tilt leaves it).</para>
+/// the default).</para>
 /// </summary>
 internal sealed class Flight : MonoBehaviour
 {

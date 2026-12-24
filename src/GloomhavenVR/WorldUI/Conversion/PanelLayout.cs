@@ -108,7 +108,10 @@ internal static class PanelLayout
             if (WorldUIConfig.PanelsFollowView.Value)
             {
                 // Legacy: follow the live rig yaw (panels swing with snap turns).
-                yaw = Quaternion.Euler(0f, rig.eulerAngles.y, 0f);
+                // The yaw TWIST, not eulerAngles.y: under an active world tilt the rig rotation
+                // is tilt ∘ yaw, whose euler y is off by up to ~18° at a 60° tilt aimed 45° off
+                // the rig's forward. Same extraction the tilt and the world grab use.
+                yaw = Rig.VRRigDriver.YawOnly(rig.rotation);
                 return true;
             }
 
@@ -119,7 +122,7 @@ internal static class PanelLayout
             {
                 _cachedPoseVersion = version;
                 _cachedRig = rig;
-                _cachedYaw = Quaternion.Euler(0f, rig.eulerAngles.y, 0f);
+                _cachedYaw = Rig.VRRigDriver.YawOnly(rig.rotation);
             }
             yaw = _cachedYaw;
             return true;

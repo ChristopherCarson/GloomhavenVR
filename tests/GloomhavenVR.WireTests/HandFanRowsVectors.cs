@@ -304,33 +304,69 @@ internal static class HandFanRowsVectors
         {
             foreach (float biasYaw in new[] { -20f, 0f, 20f })
             {
-                // Pure managed left-handed basis math (Unity Quaternion.LookRotation / AngleAxis
-                // are native ECalls unavailable in standalone net8.0 WireTests).
-                Vector3 baseFwd = away;
-                Vector3 baseRight = Vector3.Cross(Vector3.up, baseFwd).normalized;
-                Vector3 baseUp = Vector3.Cross(baseFwd, baseRight);
+                foreach (float headRoll in new[] { 0f, -35f, 35f, 60f })
+                {
+                    Vector3 headUp = RotateAround(Vector3.up, Vector3.forward, headRoll * Mathf.Deg2Rad);
+                    CardFanLayout.ReadingFrame(away, headUp, out Vector3 baseFwd, out Vector3 baseRight, out Vector3 baseUp);
+                    Vector3 unpitchedFwd = RotateAround(baseFwd, headUp, biasYaw * Mathf.Deg2Rad);
+                    Vector3 unpitchedRight = RotateAround(baseRight, headUp, biasYaw * Mathf.Deg2Rad);
+                    Vector3 rootFwd = RotateAround(unpitchedFwd, unpitchedRight, -pitch * Mathf.Deg2Rad);
+                    Vector3 rootUp = RotateAround(RotateAround(baseUp, headUp, biasYaw * Mathf.Deg2Rad),
+                        unpitchedRight, -pitch * Mathf.Deg2Rad);
 
-                float yawRad = biasYaw * Mathf.Deg2Rad;
-                Vector3 unpitchedFwd = RotateAround(baseFwd, Vector3.up, yawRad);
-                Vector3 unpitchedRight = RotateAround(baseRight, Vector3.up, yawRad);
-                Vector3 unpitchedUp = RotateAround(baseUp, Vector3.up, yawRad);
+                    CardFanLayout.ReadingAngles(away, headUp, rootFwd, unpitchedRight,
+                        out float recoveredBias, out float recoveredPitch);
+                    Near(t, recoveredBias, biasYaw, $"AvatarMirror recovers bias={biasYaw} pitch={pitch} head roll={headRoll}", 0.05f);
+                    Near(t, recoveredPitch, pitch, $"AvatarMirror recovers pitch={pitch} bias={biasYaw} head roll={headRoll}", 0.05f);
 
-                // Quaternion.Euler(-pitch, 0, 0) pitches around local +X (unpitchedRight) by -pitch.
-                float pitchRad = -pitch * Mathf.Deg2Rad;
-                Vector3 rootFwd = RotateAround(unpitchedFwd, unpitchedRight, pitchRad);
-                Vector3 rootRight = unpitchedRight;
-
-                // MirrorFanFacing's exact recovery math:
-                Vector3 baseRightH = Vector3.ProjectOnPlane(baseRight, Vector3.up);
-                Vector3 rootRightH = Vector3.ProjectOnPlane(rootRight, Vector3.up);
-                float recoveredBias = Vector3.SignedAngle(baseRightH, rootRightH, Vector3.up);
-                Vector3 recUnpitchedFwd = RotateAround(baseFwd, Vector3.up, recoveredBias * Mathf.Deg2Rad);
-                Vector3 recUnpitchedRight = RotateAround(baseRight, Vector3.up, recoveredBias * Mathf.Deg2Rad);
-                float recoveredPitch = -Vector3.SignedAngle(recUnpitchedFwd, rootFwd, recUnpitchedRight);
-                Near(t, recoveredBias, biasYaw, $"AvatarMirror recovers biasYaw={biasYaw} at pitch={pitch}", 0.05f);
-                Near(t, recoveredPitch, pitch, $"AvatarMirror recovers pitch={pitch} at biasYaw={biasYaw}", 0.05f);
+                    Vector3 mirrorNormal = Vector3.forward;
+                    Vector3 reflectedAway = Reflect(away, mirrorNormal);
+                    Vector3 reflectedHeadUp = Reflect(headUp, mirrorNormal);
+                    CardFanLayout.ReadingFrame(reflectedAway, reflectedHeadUp, out Vector3 mirrorFwd,
+                        out Vector3 mirrorRight, out Vector3 mirrorUp);
+                    mirrorFwd = RotateAround(mirrorFwd, reflectedHeadUp, -biasYaw * Mathf.Deg2Rad);
+                    mirrorRight = RotateAround(mirrorRight, reflectedHeadUp, -biasYaw * Mathf.Deg2Rad);
+                    mirrorUp = RotateAround(mirrorUp, reflectedHeadUp, -biasYaw * Mathf.Deg2Rad);
+                    mirrorFwd = RotateAround(mirrorFwd, mirrorRight, -pitch * Mathf.Deg2Rad);
+                    mirrorUp = RotateAround(mirrorUp, mirrorRight, -pitch * Mathf.Deg2Rad);
+                    Near(t, (mirrorFwd - Reflect(rootFwd, mirrorNormal)).sqrMagnitude, 0f,
+                        $"mirror forward reflects the pitched fan at head roll={headRoll}", 1e-5f);
+                    Near(t, (mirrorUp - Reflect(rootUp, mirrorNormal)).sqrMagnitude, 0f,
+                        $"mirror up reflects the pitched fan at head roll={headRoll}", 1e-5f);
+                }
             }
         }
+
+        t.Case("hand-fan reading: head roll/tilt, upright baseline and parallel sight-line fallback");
+        Vector3 levelAway = new Vector3(0.2f, -0.15f, 0.5f);
+        CardFanLayout.ReadingFrame(levelAway, Vector3.up, out Vector3 levelFwd, out Vector3 levelRight, out Vector3 levelUp);
+        Near(t, (levelFwd - levelAway.normalized).sqrMagnitude, 0f, "upright forward remains head-to-fan");
+        Near(t, levelRight.y, 0f, "upright right remains horizontal");
+        Near(t, levelUp.y, Mathf.Sqrt(1f - levelAway.y * levelAway.y / levelAway.sqrMagnitude),
+            "upright frame retains world-up projection");
+        foreach (float degrees in new[] { -60f, -35f, 0f, 35f, 60f })
+        {
+            Vector3 headUp = RotateAround(Vector3.up, Vector3.forward, degrees * Mathf.Deg2Rad);
+            CardFanLayout.ReadingFrame(levelAway, headUp, out Vector3 forward, out Vector3 right, out Vector3 up);
+            Near(t, (forward - levelFwd).sqrMagnitude, 0f, "head roll never changes fan-to-eye direction");
+            Near(t, Vector3.Dot(right, forward), 0f, "head-rolled right is perpendicular to sight line");
+            Near(t, Vector3.Dot(up, forward), 0f, "head-rolled up is perpendicular to sight line");
+            Near(t, (up - Vector3.ProjectOnPlane(headUp, forward).normalized).sqrMagnitude, 0f,
+                "head-rolled up is the head's own up projected to the reading plane");
+            Near(t, Vector3.Dot(up, headUp), Vector3.ProjectOnPlane(headUp, forward).magnitude,
+                "head-rolled up preserves the head's up component");
+        }
+        Vector3 tiltedHeadUp = RotateAround(Vector3.up, Vector3.right, 60f * Mathf.Deg2Rad);
+        CardFanLayout.ReadingFrame(levelAway, tiltedHeadUp, out _, out _, out Vector3 tiltedUp);
+        Near(t, (tiltedUp - Vector3.ProjectOnPlane(tiltedHeadUp, levelAway.normalized).normalized).sqrMagnitude, 0f,
+            "world tilt follows the head's tilted up axis");
+        CardFanLayout.ReadingFrame(Vector3.up, Vector3.up, out Vector3 overheadFwd, out Vector3 overheadRight, out Vector3 overheadUp);
+        Near(t, overheadRight.sqrMagnitude, 1f, "parallel head and sight-line still produce unit right");
+        Near(t, overheadUp.sqrMagnitude, 1f, "parallel head and sight-line still produce unit up");
+        Near(t, Vector3.Dot(overheadFwd, overheadUp), 0f, "parallel fallback remains orthogonal");
+        CardFanLayout.ReadingAngles(Vector3.zero, Vector3.up, Vector3.zero, Vector3.zero, out float zeroBias, out float zeroPitch);
+        Near(t, zeroBias, 0f, "degenerate sight line yields zero bias");
+        Near(t, zeroPitch, 0f, "degenerate sight line yields zero pitch");
 
         t.Case("hand-fan multiplayer: FanReflowMap.Remap carries per-card flight history across reorder & row overflow");
         // 7-card hand (4 in row 0, 3 in row 1) inserts a returned card at index 1 in row 0 -> 8 cards:
@@ -401,4 +437,7 @@ internal static class HandFanRowsVectors
         float s = Mathf.Sin(radians);
         return v * c + Vector3.Cross(axis, v) * s + axis * (Vector3.Dot(axis, v) * (1f - c));
     }
+
+    private static Vector3 Reflect(Vector3 value, Vector3 normal)
+        => value - normal * (2f * Vector3.Dot(value, normal));
 }

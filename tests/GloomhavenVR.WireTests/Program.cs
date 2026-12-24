@@ -10,6 +10,10 @@ internal static class Program
         string repoRoot = args.Length > 0 ? args[0] : FindRepoRoot();
 
         var t = new Harness();
+        if (args.Length > 1 && args[1] == "hand-fan-orientation")
+        { HandFanRowsVectors.Run(t); return t.Report(); }
+        if (args.Length > 1 && args[1] == "private-view-tilt")
+        { PrivateViewTiltVectors.Run(t, repoRoot); return t.Report(); }
         if (args.Length > 1 && args[1] == "shared-scroll762")
         { SharedWindowScrollVectors.Run(t); return t.Report(); }
         if (args.Length > 1 && args[1] == "results761")
@@ -48,6 +52,7 @@ internal static class Program
             MapLaserOwnershipVectors.Run(t, repoRoot);
             InitiativeSelectionOrderVectors.Run(t, repoRoot);
             RemoteCapVisibilityVectors.Run(t, repoRoot);
+            PrivateViewTiltVectors.Run(t, repoRoot);
             NativeDecisionHighlightVectors.Run(t);
             NativeHighlightPresenceVectors.Run(t);
             NativeItemBorrowOwnershipVectors.Run(t, repoRoot);

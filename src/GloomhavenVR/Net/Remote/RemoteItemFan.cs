@@ -870,8 +870,7 @@ internal sealed class RemoteItemFan
         {
             Vector3 away = pos - head.position;
             if (away.sqrMagnitude > 1e-6f)
-                rot = Quaternion.LookRotation(away.normalized, Vector3.up)
-                      * Quaternion.Euler(RemotePileFronts.FanReadingPitchDegrees, 0f, 0f);
+                rot = PileFanShape.Facing(away, head.up, RemotePileFronts.FanReadingPitchDegrees);
         }
         return true;
     }

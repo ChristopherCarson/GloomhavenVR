@@ -950,9 +950,8 @@ internal static partial class Loc
         // "Haltedauer", not "halten": the old caption read as a switch while the row is a
         // duration (2026-08 naming pass, audit 05 §3).
         ["vr_o_recenterhold"] = Pair("Recenter: hold time (s)", "Zentrieren: Haltedauer (s)"),
-        // PARKED with the world tilt (2026-08, VRRigDriver.WorldTilt.cs): the caption and its
-        // h_ hint below are kept so reviving the feature is exactly "restore the clamp + the
-        // curated row" — an unused Loc key costs nothing and cannot mislabel anything.
+        // REVIVED with the world tilt (2026-12, VRRigDriver.WorldTilt.cs; parked 2026-08). Kept
+        // identical to Loc.ConfigNames "Rig/WorldTiltDegrees" — one row, one name, both doors.
         ["vr_o_worldtilt"] = Pair("World tilt", "Weltneigung"),
         ["vr_o_primaryhand"] = Pair("Dominant hand", "Dominante Hand"),
         ["vr_var_copy"] = Pair("Take all settings from {0}", "Alle Einstellungen von {0} übernehmen"),
@@ -1303,7 +1302,7 @@ internal static partial class Loc
         ["h_vr_o_rotate"] = Pair("Let a two-handed grab turn the table.", "Erlaubt, den Tisch mit beiden Händen zu drehen."),
         ["h_vr_o_scale"] = Pair("Let a two-handed grab resize the table.", "Erlaubt, den Tisch mit beiden Händen zu skalieren."),
         ["h_vr_o_recenterhold"] = Pair("How long to hold B+Y before the view recentres.", "Wie lange B+Y gehalten wird, bis die Ansicht neu zentriert."),
-        // h_vr_o_worldtilt is PARKED with the world tilt row (see vr_o_worldtilt above);
+        // h_vr_o_worldtilt is live again with the revived world tilt row (see vr_o_worldtilt above);
         // h_table_scale is gone with the removed "Tischgröße" row, and h_table_height with the
         // removed "Tischhöhe" row ([Comfort] TableHeightOffset, user ruling 2026-08).
         ["h_vr_o_worldtilt"] = Pair("Tips the table towards you so far edges are easier to see.", "Neigt den Tisch zu dir, damit ferne Ränder besser zu sehen sind."),

@@ -68,9 +68,11 @@ namespace GloomhavenVR.Rig
     internal static class VRRigDriver
     {
         internal static Camera? HeadCamera;
+        internal static bool WorldTiltActive;
+        internal static int TiltAxisSnapCalls;
         internal static Quaternion YawOnly(Quaternion rotation) => Quaternion.Euler(0f, rotation.eulerAngles.y, 0f);
         internal static Quaternion CurrentTiltSwing(Quaternion yaw) => Quaternion.identity;
-        internal static void NotifyTiltAxisSnap(string reason) { }
+        internal static void NotifyTiltAxisSnap(string reason) { TiltAxisSnapCalls++; }
         internal static void NotifyPlayerLocomotion(string reason) { }
         internal static void NotifyWorldGrabMotion(float drag, float turn, float zoom) { }
     }

@@ -512,7 +512,13 @@ internal static partial class ModalFallback
                 // continuity guarantee nothing — a window at the same centre, facing the same way,
                 // just not tipped — and closes the one path by which a pitched window could still
                 // reach the player after the tilt term was removed.
-                chainRot = Upright(chainRot);
+                // Stood upright in the PLAYER'S frame (2026-12, WindowTilt): the stored rotation is
+                // a tilted one under a world tilt, and stripping it against world up would skew
+                // its yaw a little further on every window of the chain. Plain Upright at identity.
+                Quaternion chainSwing = WindowTilt.Swing;
+                chainRot = WindowTilt.IsLevel(chainSwing)
+                    ? Upright(chainRot)
+                    : chainSwing * Upright(Quaternion.Inverse(chainSwing) * chainRot);
                 // Issue #32: if the previous tutorial window was auto-opened (not user-dragged),
                 // a taller subsequent window center-aligned on it must still keep its bottom and
                 // grab bar above the scene height. A user-dragged chain pose stays verbatim.

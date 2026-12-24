@@ -115,6 +115,68 @@ public static class ClockProgram
         Check(!turn.ScrollBlocked, "released stick resets the scroll latch");
         Check(!UiScrollFocus.IsScrolling(left), "one player's other hand never inherits a scroll claim");
 
+        VRModeStateMachine.CurrentMode = VRMode.TableIdle;
+        right.Thumbstick = Vector2.zero; Tick(turn);
+        left.ThumbstickClick = false; Tick(grab);
+        root.transform.SetPositionAndRotation(new Vector3(.4f, .2f, -.3f), Quaternion.identity);
+        root.transform.localScale = Vector3.one;
+        head.transform.localRotation = Quaternion.Euler(0f, 42f, 0f);
+        Quaternion yaw = Quaternion.Euler(0f, 25f, 0f);
+        Quaternion aim = Quaternion.Euler(0f, -35f, 0f);
+        Quaternion tilt = Quaternion.AngleAxis(60f, (yaw * aim) * Vector3.right);
+        Quaternion tilted = tilt * yaw;
+        Vector3 headPivot = head.transform.position;
+        VRRigDriver.WorldTiltActive = true;
+        VRRigDriver.TiltAxisSnapCalls = 0;
+        right.Thumbstick = new Vector2(.3f, 0f);
+        root.transform.rotation = tilted;
+        Tick(turn);
+        Check(Quaternion.Angle(root.transform.rotation, tilted) < .0001f,
+            "tilted smooth turn preserves its incidental-stick deadzone");
+        for (int frame = 0; frame < 3; frame++)
+        {
+            right.Thumbstick = new Vector2(frame == 1 ? -.6f : .6f, 0f);
+            Quaternion beforeTiltTurn = root.transform.rotation;
+            Vector3 beforeUp = beforeTiltTurn * Vector3.up;
+            Tick(turn);
+            Quaternion actual = root.transform.rotation;
+            float direction = frame == 1 ? -1f : 1f;
+            Quaternion step = actual * Quaternion.Inverse(beforeTiltTurn);
+            Check(Quaternion.Angle(actual, beforeTiltTurn) > .1f && Quaternion.Angle(actual, beforeTiltTurn) < 5f,
+                "tilted smooth turn starts at its existing plane with no initial snap");
+            Check(Mathf.Abs(step.y) > .0001f && Mathf.Abs(step.x) < .0001f && Mathf.Abs(step.z) < .0001f,
+                "tilted smooth turn rotates only about world up");
+            Check(Vector3.Dot(Vector3.Cross(beforeUp, actual * Vector3.up), Vector3.up) * direction > 0f,
+                "tilted smooth turn reverses direction without reversing the fixed plane");
+            Check(Vector3.Distance(headPivot, head.transform.position) < .0001f,
+                "tilted smooth turn preserves the head pivot");
+            Check(VRRigDriver.TiltAxisSnapCalls == 0, "stick turn must not re-aim the existing world tilt at the head");
+        }
+        right.Thumbstick = Vector2.zero; Tick(turn);
+        ComfortSettings.Turn.Value = TurnMode.Snap;
+        foreach (float x in new[] { .8f, -.8f })
+        {
+            root.transform.rotation = tilted;
+            right.Thumbstick = Vector2.zero; Tick(turn);
+            Quaternion beforeTiltTurn = root.transform.rotation;
+            right.Thumbstick = new Vector2(x, 0f); Tick(turn);
+            Quaternion actual = root.transform.rotation;
+            Check(Quaternion.Angle(actual, beforeTiltTurn) > 44.9f && Quaternion.Angle(actual, beforeTiltTurn) < 45.1f,
+                "tilted snap turn performs its configured step without an extra re-aim");
+            Quaternion step = actual * Quaternion.Inverse(beforeTiltTurn);
+            Check(Quaternion.Angle(step, Quaternion.AngleAxis(Mathf.Sign(x) * 45f, Vector3.up)) < .01f,
+                "tilted snap turn remains exactly about world up");
+            Check(VRRigDriver.TiltAxisSnapCalls == 0, "snap stick turn must not re-aim the existing world tilt at the head");
+        }
+        VRRigDriver.WorldTiltActive = false;
+        ComfortSettings.Turn.Value = TurnMode.Smooth;
+        head.transform.localRotation = Quaternion.identity;
+        root.transform.rotation = Quaternion.identity;
+        right.Thumbstick = new Vector2(.25f, 0f); Tick(turn);
+        Check(Quaternion.Angle(root.transform.rotation, Quaternion.identity) > .1f,
+            "flat smooth turn retains its original deadzone");
+        right.Thumbstick = Vector2.zero; Tick(turn);
+
         VRModeStateMachine.CurrentMode = VRMode.ModalUI;
         left.ThumbstickClick = left.ThumbstickClickDown = true; Tick(grab);
         left.ThumbstickClickDown = false; left.transform.localPosition += Vector3.right * .15f; before = root.transform.position;

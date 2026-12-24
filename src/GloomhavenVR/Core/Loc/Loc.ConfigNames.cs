@@ -110,6 +110,11 @@ internal static partial class Loc
 
             // ---- [Rig] / [Compat] — picture & world -----------------------------------------
             ["Rig/SpawnInCircle"] = Pair("Free seat at the board", "Freier Platz am Brett"),
+            // The revived world tilt (2026-12). Identical to the curated caption "vr_o_worldtilt" on
+            // purpose (one row, one name). Its three [Rig] MaskedReaim* companions have NO name
+            // here: the head-turn re-aim they tuned is switched off (VRRigDriver.HeadTurnReaimEnabled),
+            // they are marked "LEGACY — no effect" and the catalog therefore never offers them.
+            ["Rig/WorldTiltDegrees"] = Pair("World tilt", "Weltneigung"),
             // "Rig/VoidColor" and "Rig/ForwardRendering" ARE GONE from this table: both keys were
             // UNBOUND at ModBuild 224 (2026-08-22 settings audit, question (a)) and are constants
             // now — Color.black in Rig/VRRigDriver and Plugin.ForwardRendering. Same for

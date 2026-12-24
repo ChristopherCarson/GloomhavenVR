@@ -811,8 +811,8 @@ internal sealed class AvatarMirror
     ///
     /// WHAT THE MIRRORED FAN MUST BE, derived from <see cref="CardFan"/> itself. The real fan is
     /// built as (a) a ROOT posed at the palm standoff and billboarded at the HEAD
-    /// (<c>LookRotation(rootPos − headPos, Vector3.up)</c>, plus an optional eased gaze-bias YAW
-    /// about world up), and (b) cards at fan-LOCAL poses from <c>CardFan.Relayout</c> — arc angle,
+    /// (<c>LookRotation(rootPos − headPos, headUp)</c>, plus an optional eased gaze-bias YAW
+    /// about head up), and (b) cards at fan-LOCAL poses from <c>CardFan.Relayout</c> — arc angle,
     /// roll, hover split, insertion gap, the depth bow around the gaze apex, and the per-card
     /// TOE-IN that aims each card's own normal at the head. Crucially (b) is expressed entirely in
     /// the ROOT's frame and is derived from the head's position IN THAT FRAME, which the billboard
@@ -825,8 +825,8 @@ internal sealed class AvatarMirror
     ///   2. ROOT ROTATION: re-run the fan's OWN facing rule against the MIRRORED head — the head
     ///      proxy this class already draws (<c>_headHolder</c>, written earlier this frame). This is
     ///      the same argument <see cref="TryBillboardToMirrorHead"/> makes for the held card, and it
-    ///      is not an approximation: for a vertical mirror plane M leaves world up alone and maps
-    ///      differences to differences, so M·R_root·D == LookRotation(M·(rootPos − headPos), up) ==
+    ///      is not an approximation: for a vertical mirror plane M reflects head up too and maps
+    ///      differences to differences, so M·R_root·D == LookRotation(M·(rootPos − headPos), M·headUp) ==
     ///      the billboard at the mirrored head. Carrying the root's world ROTATION through the hand
     ///      frame instead would re-attach a head-derived rotation to the WRIST — the exact defect
     ///      report 2 hit with the held card (the fan would tumble with every wrist twist).
@@ -926,11 +926,11 @@ internal sealed class AvatarMirror
     /// which is θ by construction and stays correct however CardFan eases or clamps it.
     ///
     /// Under the mirror that yaw flips sign. For an improper orthogonal M,
-    /// <c>M·Rot(a, θ)·M⁻¹ = Rot(det(M)·M·a, θ) = Rot(M·a, −θ)</c>, and our plane is VERTICAL so
-    /// M·up = up: the true reflection of the biased root is <c>AngleAxis(−θ, up) · (M·base·D)</c>.
+    /// <c>M·Rot(a, θ)·M⁻¹ = Rot(det(M)·M·a, θ) = Rot(M·a, −θ)</c>. The reflected head up
+    /// is M·up: the true reflection of the biased root is <c>AngleAxis(−θ, M·up) · (M·base·D)</c>.
     /// The base factor <c>M·base·D</c> is exactly <c>LookRotation(mirroredRootPos − mirrorHeadPos,
-    /// up)</c> (M maps differences to differences and fixes world up), so the whole mirrored facing
-    /// is <c>AngleAxis(−θ, up) · LookRotation(away', up)</c> — built here from the slab's ACTUAL
+    /// M·up)</c>, so the whole mirrored facing is
+    /// <c>AngleAxis(−θ, M·up) · LookRotation(away', M·up)</c> — built here from the slab's ACTUAL
     /// mirrored root position, so the fan faces the head proxy where it is really drawn rather than
     /// where a pure world reflection would have put it (the same self-consistency
     /// <see cref="TryBillboardToMirrorHead"/> insists on for the held card).
@@ -947,39 +947,23 @@ internal sealed class AvatarMirror
         if (_headHolder == null)
             return false;
 
-        Vector3 up = Vector3.up; // CardFan billboards on WORLD up, not head up — match it exactly
-
-        // Recover BOTH the horizontal gaze-bias yaw AND the local reading pitch (Cards/FanPitchDegrees)
-        // from the live fan root. Local X-pitch rotates around fanRoot.right without changing its
-        // horizontal projection, so comparing horizontal right recovers biasYaw cleanly even at ±45°
-        // pitch, and comparing unpitched forward vs fanRoot.forward around unpitched right recovers
-        // the signed pitch. Under vertical reflection: yaw flips sign (-biasYaw) while local X-pitch
-        // preserves sign (D · Rx(-p) · D = Rx(-p)), so the mirrored hand leans toward the mirrored head.
+        // Recover the gaze-bias yaw and signed pitch in the real head's reading frame; the mirror
+        // uses the reflected head up for its own frame. The local X-pitch preserves sign under
+        // vertical reflection (D · Rx(-p) · D = Rx(-p)); the yaw flips sign.
         Vector3 realAway = fanRoot.position - headPos;
-        float pitch = 0f;
-        if (realAway.sqrMagnitude > 1e-6f && Mathf.Abs(Vector3.Dot(realAway.normalized, up)) <= 0.9995f)
-        {
-            Quaternion realBase = Quaternion.LookRotation(realAway.normalized, up);
-            Vector3 baseRightH = Vector3.ProjectOnPlane(realBase * Vector3.right, up);
-            Vector3 rootRightH = Vector3.ProjectOnPlane(fanRoot.right, up);
-            if (baseRightH.sqrMagnitude > 1e-6f && rootRightH.sqrMagnitude > 1e-6f)
-                biasYaw = Vector3.SignedAngle(baseRightH, rootRightH, up);
-            Quaternion unpitched = biasYaw != 0f
-                ? Quaternion.AngleAxis(biasYaw, up) * realBase
-                : realBase;
-            Vector3 unpitchedFwd = unpitched * Vector3.forward;
-            Vector3 unpitchedRight = unpitched * Vector3.right;
-            pitch = -Vector3.SignedAngle(unpitchedFwd, fanRoot.forward, unpitchedRight);
-        }
+        Camera? head = VRRigDriver.HeadCamera;
+        Vector3 headUp = head != null ? head.transform.up : Vector3.up;
+        Cards.CardFanLayout.ReadingAngles(realAway, headUp, fanRoot.forward, fanRoot.right,
+            out biasYaw, out float pitch);
 
         Vector3 away = mirroredRootPos - _headHolder.position;
         if (away.sqrMagnitude < 1e-6f)
             return false;
         away.Normalize();
-        if (Mathf.Abs(Vector3.Dot(away, up)) > 0.9995f)
+        if (Mathf.Abs(Vector3.Dot(away, _headHolder.up)) > 0.9995f)
             return false;
 
-        rot = Cards.CardFan.FanReadingRotation(away, pitch, -biasYaw);
+        rot = Cards.CardFan.FanReadingRotation(away, pitch, _headHolder.up, -biasYaw);
         return true;
     }
 

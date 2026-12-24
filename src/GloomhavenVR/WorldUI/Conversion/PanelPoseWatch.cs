@@ -119,6 +119,25 @@ internal static class PanelPoseWatch
         RoomMaking,
         /// <summary>Explicitly authorized753 lost-story recovery; never a general window recall.</summary>
         StoryRecovery,
+
+        /// <summary>
+        /// <c>GrabbableModal.FollowWorldTilt</c> turning the frame so the window stays upright for
+        /// a player whose world tilt changed (2026-12, see <see cref="WindowTilt"/>). ROTATION
+        /// ONLY, about the frame origin.
+        ///
+        /// <para>NOT A MOVE IN THE SENSE OF THE RULING, and therefore not counted as one. "Einmal
+        /// gespawned sind sie fix" is about where a window stands for the player. Under a tilt the
+        /// WORLD turns relative to the player's room on every stick turn, tilt click and re-aim; a
+        /// frame left alone would lean in his view, so the frame is turned to cancel exactly that.
+        /// <see cref="Track"/> re-baselines on it and returns before the write tally, or the
+        /// verdict line of every window open during a smooth turn would report hundreds of
+        /// "writes" for a window that never moved in front of the player.</para>
+        ///
+        /// <para>WHAT THIS COSTS THE INSTRUMENT: a genuinely unattributed ROTATION landing in the
+        /// same frame as a tilt follow is re-baselined with it instead of refused. A position
+        /// write is not — this branch never accepts a frame whose position moved.</para>
+        /// </summary>
+        WorldTilt,
     }
 
     private sealed class Entry
@@ -227,6 +246,13 @@ internal static class PanelPoseWatch
     internal static void Announce(ConvertedPanel? panel, Writer writer, string why)
     {
         if (panel == null || !Entries.TryGetValue(panel, out Entry entry))
+            return;
+        // The tilt follow turns the frame a placement, the room making or the story recovery has
+        // just written (a world-level rotation it then carries into the player's frame). That
+        // writer's token must survive, or its move would be read as unannounced and put back.
+        if (writer == Writer.WorldTilt && entry.Announced != Writer.WorldTilt
+            && entry.Announced != Writer.Unattributed
+            && Time.frameCount - entry.AnnouncedFrame <= 1)
             return;
         entry.Announced = writer;
         entry.AnnouncedFrame = Time.frameCount;
@@ -423,6 +449,16 @@ internal static class PanelPoseWatch
             return;
 
         Writer writer = Classify(entry, now, grabbed, peerOwned);
+        // The world-tilt follow turns the frame in place (see Writer.WorldTilt). Only a pure
+        // rotation is taken on those terms; anything that also moved the frame falls through to
+        // the ordinary handling of whoever else is responsible.
+        if (writer == Writer.WorldTilt && movedMm <= MoveEpsilonMm)
+        {
+            entry.LockedRot = subject.rotation;
+            return;
+        }
+        if (writer == Writer.WorldTilt)
+            writer = peerOwned ? Writer.Peer : Writer.Unattributed;
         string caller = CallerName(entry, writer);
         RecordWrite(entry, caller, movedMm, turnedDeg);
 

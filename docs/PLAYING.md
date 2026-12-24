@@ -31,6 +31,7 @@ and turning sticks stay left and right respectively; configure those separately 
 - **Resize a held figure:** hold the other hand's trigger and move your hands apart or together.
 - **45° snap turns:** enable under **Comfort ▸ Turning**.
 - **Rise/sink:** push the right stick forward/back (on by default); change under **Comfort ▸ Locomotion**.
+- **World tilt:** tip the whole scenario toward you by up to 60° under **Comfort ▸ Grabbing the world ▸ World tilt** (off by default). Stick turns keep that tilted plane, even when you look away from the board. Only your own view changes.
 
 The interactive tutorial highlights each control on your controllers. Toggle it under
 **Comfort ▸ Hands & aiming**.
@@ -49,6 +50,9 @@ The interactive tutorial highlights each control on your controllers. Toggle it 
 | **Action** | On your character's turn, select the top or bottom card action, choose targets and use available items. Resolve decisions and end the turn on the board. |
 | **Inspect characters** | During selection, switch between characters you control. During the action phase, click **any character** in the initiative order to inspect their cards, items and decisions, including other players' characters and characters whose turn it is not. Actions remain limited to characters you control and the current game rules. |
 
+The hand fan faces your head and stays upright relative to your view, including when you tilt
+the world or lean your head. It still follows your hand.
+
 **Sort your hand:** lift a card, hold it over the desired gap in your fan and release. This works
 for your own characters on the campaign map and in both scenario phases; the order carries into
 the scenario and other players see it. Long-rest discard choices cannot be reordered.
@@ -64,6 +68,7 @@ off restores your previous placement and Follow/Fixed choice. Other players see 
 
 The **discard**, **burnt** and **item** piles open as fans. The board also holds **active cards**,
 **Undo**, **Skip**, rest buttons and the decision area.
+The pile fans stay above the board and face your head, including when the world is tilted.
 
 To end an active card effect or dismiss a living summon, take its card from the active area
 and place it in the highlighted area used for items below the board. Press **End effect** or
@@ -84,6 +89,7 @@ move down while the text is expanded, and other players see the same change.
 Select a hex, enemy, door or chest with the **laser + trigger**, or hold **grip** and touch it with
 a fingertip. Pick up a figure with the trigger to inspect its stats and planned turn.
 Use both hands to grab, move, turn and scale the scenario.
+Laser-hover information, held-figure details and the round/turn announcements stay upright in your view when the world is tilted.
 
 **Rotate an area effect:** briefly tap **B** clockwise or **Y** counterclockwise; releasing the
 button rotates 60°. Confirm on the control board. Both sticks stay available for movement;

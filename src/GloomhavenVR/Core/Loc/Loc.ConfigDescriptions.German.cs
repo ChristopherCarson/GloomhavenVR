@@ -1372,29 +1372,36 @@ internal static partial class Loc
                 + "Teil — Leuchtring und hellere Grafik — bleibt, damit du siehst, worauf du "
                 + "zeigst. Einschalten holt sie zurück. Wirkt sofort, nur im 3D-Kartenraum.",
             ["Rig/WorldTiltDegrees"] =
-                "ALT — ohne Wirkung (Funktion 2026-08 auf Nutzerwunsch GEPARKT: die Weltneigung machte zu "
-                + "viele Probleme und ist vorerst abgeschaltet; sie kommt eventuell später wieder). Das war "
-                + "die Weltneigung im Demeo-Stil in Grad (0-60): der gesamte Spielbereich erschien zu dir "
-                + "hin geneigt, rig-seitig umgesetzt und mehrspielersicher. Der Wert bleibt erhalten, damit "
-                + "ein eingestellter Winkel in dieser Datei überlebt, aber die Laufzeit erzwingt Neigung 0 "
-                + "(VRRigDriver.WorldTilt.cs, TargetTiltDegrees). Wiederbelebung = diese eine Klammer "
-                + "entfernen und die Menüzeile wiederherstellen.",
+                "Weltneigung im Demeo-Stil in Grad (0-60, 0 = aus): Der gesamte Spielbereich — Brett, "
+                + "Figuren, andere Spieler und Umgebung — erscheint zu dir hin geneigt, damit ferne Ränder "
+                + "besser zu sehen sind. Rig-seitig umgesetzt: Nur DEINE Sicht ändert sich, kein Spielobjekt "
+                + "bewegt sich, und andere Spieler sehen deinen Avatar lediglich dort, wo dein geneigter "
+                + "Blickpunkt tatsächlich liegt. Nur in Szenarien. Wirkt sofort, ohne Neustart; eine Änderung "
+                + "wird über 0,2 s animiert. In kleinen Schritten erhöhen — eine starke Neigung kann "
+                + "unangenehm sein. Schwebende Menüfenster bleiben für dich aufrecht; die Steuertafel und "
+                + "die fest am Tisch sitzenden Tafeln neigen sich mit der Welt. Historie: 2026-08 "
+                + "wegen Problemen geparkt, 2026-12 wiederbelebt; bei Problemen zurück auf 0 stellen.",
             ["Rig/MaskedReaimHeadRate"] =
-                "ALT — ohne Wirkung, solange die Weltneigung geparkt ist (siehe [Rig] WorldTiltDegrees). "
+                "ALT — ohne Wirkung (2026-12: Die Weltneigung folgt Kopfdrehungen nicht mehr — diese "
+                + "Nachführung bewegte die Welt sichtbar, sobald du nach links oder rechts geschaut hast. "
+                + "Die Neigungsrichtung ändert sich nur noch beim Zentrieren, bei einer Stick-Drehung oder "
+                + "während du die Welt ziehst). Früher: "
                 + "Nur bei Weltneigung. Wenn du dich körperlich mit Körper/Kopf drehst, wird die Richtung, in "
                 + "die die Neigung kippt, unbemerkt auf deinen Blick nachgeführt — aber NUR, solange sich dein "
                 + "Kopf schneller als diese Schwelle dreht (Grad pro Sekunde), sodass die Korrektur von deiner "
                 + "eigenen Bewegung wahrnehmungsmäßig verdeckt wird (Redirected-Rotation-Technik). Unterhalb "
                 + "der Schwelle bleibt die Welt exakt eingefroren. Standard 30.",
             ["Rig/MaskedReaimGain"] =
-                "ALT — ohne Wirkung, solange die Weltneigung geparkt ist (siehe [Rig] WorldTiltDegrees). "
+                "ALT — ohne Wirkung (2026-12: Die Weltneigung folgt Kopfdrehungen nicht mehr, siehe "
+                + "[Rig] MaskedReaimHeadRate). Früher: "
                 + "Nur bei Weltneigung. Geschwindigkeit der verdeckten Neigungs-Nachführung als Bruchteil der "
                 + "Drehgeschwindigkeit deines Kopfes (0-0.5). 0.15 = die Achse führt mit 15% der jeweiligen "
                 + "Kopfdrehgeschwindigkeit nach — weit unter der Wahrnehmungsschwelle für Rotationsverstärkung "
                 + "von ~20%, sodass sich die Welt nie sichtbar bewegt. Höher konvergiert schneller, fällt aber "
                 + "eher auf.",
             ["Rig/MaskedReaimDeadband"] =
-                "ALT — ohne Wirkung, solange die Weltneigung geparkt ist (siehe [Rig] WorldTiltDegrees). "
+                "ALT — ohne Wirkung (2026-12: Die Weltneigung folgt Kopfdrehungen nicht mehr, siehe "
+                + "[Rig] MaskedReaimHeadRate). Früher: "
                 + "Nur bei Weltneigung. Richtungsabweichungen zwischen Blick und Neigung, die kleiner sind als "
                 + "dieser Wert (Grad), werden vollständig ignoriert — normales Umsehen löst nie eine Korrektur "
                 + "aus, und eine derart kleine Restabweichung ist visuell nicht von einer perfekten Ausrichtung "

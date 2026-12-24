@@ -35,6 +35,7 @@ def main():
         ("old-drag-clock", "WorldGrab.cs", "PositionSmoothing * Time.unscaledDeltaTime", "PositionSmoothing * Time.deltaTime", "paused one-hand drag remains movable"),
         ("old-two-hand-clock", "WorldGrab.cs", "RotateScaleSmoothing * Time.unscaledDeltaTime", "RotateScaleSmoothing * Time.deltaTime", "paused two-hand rotate and scale remain movable"),
         ("old-turn-clock", "SnapTurn.cs", "ComfortSettings.SmoothTurnSpeed.Value * Time.unscaledDeltaTime", "ComfortSettings.SmoothTurnSpeed.Value * Time.deltaTime", "paused smooth turn remains movable"),
+        ("old-stick-tilt-reaim", "SnapTurn.cs", "rig.RotateAround(pivot, Vector3.up, degrees);", "rig.RotateAround(pivot, Vector3.up, degrees);\n        VRRigDriver.NotifyTiltAxisSnap(\"stick turn\");", "stick turn must not re-aim the existing world tilt at the head"),
     ]
     if args.case:
         if set(args.case) - {entry[0] for entry in variants}: parser.error("Unknown case")

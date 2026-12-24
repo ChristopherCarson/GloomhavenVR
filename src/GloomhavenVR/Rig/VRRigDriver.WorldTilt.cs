@@ -11,22 +11,45 @@ internal sealed partial class VRRigDriver
 {
     // ---- Demeo-style world tilt ([Rig] WorldTiltDegrees) -----------------------------------
 
-    // ============================== FEATURE PARKED (2026-08) ==============================
-    // WORLD TILT IS DISABLED BY USER RULING ("Die Weltneigung macht zu viele Probleme — bitte
-    // entferne sie vorerst"). The ONE line below forces the effective tilt to 0 regardless of
-    // the [Rig] WorldTiltDegrees value, which provably reduces every tilt code path to the
-    // pre-feature behavior (the tilt-0 bit-identical invariant maintained through every
-    // iteration): TickWorldTilt takes its fast path (zero transform writes),
-    // CurrentTiltSwing returns identity (WorldGrab's rotation write is pure yaw again), and
-    // NotifyWorldGrabMotion returns before touching any state. The cfg entry stays bound
-    // (documented dormant at the bind site) so a tuned angle survives in the file.
-    // REVIVAL = restore the commented-out line below + the curated options row
-    // (VROptionsTab.4.Curated.cs, "Rig/WorldTiltDegrees") — nothing else was removed.
+    // ==================== REVIVED 2026-12 (was PARKED 2026-08 .. 2026-12) ===================
+    // HISTORY. The maintainer parked the world tilt in 2026-08 ("Die Weltneigung macht zu
+    // viele Probleme — bitte entferne sie vorerst") by forcing TargetTiltDegrees to 0 and
+    // removing its options row; nothing else was removed. A contributor asked for the option
+    // back in 2026-12 ("Under the VR Options in game menu, I would like a 'World Tilt'
+    // option ... like the VR game Demeo allows for"; the existing 0-60 range was accepted).
+    // The revival restores exactly those two things: the config read below and the curated
+    // row (VROptionsTab.4.Curated.cs, "Rig/WorldTiltDegrees").
+    //
+    // THE DEFAULT STAYS 0, and at 0 nothing changed: TickWorldTilt takes its fast path (zero
+    // transform writes), CurrentTiltSwing returns identity (WorldGrab's rotation write is
+    // pure yaw) and NotifyWorldGrabMotion returns before touching any state — the tilt-0
+    // bit-identical invariant maintained through every iteration. A player who never moves
+    // the row gets the parked behavior.
+    //
+    // WHAT THE REVIVAL DID NOT ESTABLISH. The problems behind the parking are not recorded
+    // beyond that one sentence, and everything written between 2026-08 and 2026-12 only ever
+    // ran at tilt 0. The rig-side writers added in that window were read against the tilt
+    // contract (retry restore and the spawn ring capture/write a flattened pose in the same
+    // frame; the origin guard and snap turn compose about world up), but no headset round
+    // has confirmed a tilted session. A pinned control board is world-anchored and therefore
+    // tilts with the world (the 2026-08 decoupling decision — IPanelGrabOwner.GrabLevelFrame),
+    // and so does the surface family (combat log, decision dock, use bars, dialogs). PRIVATE
+    // FLOATED WINDOWS NO LONGER DO: since the second tilted round they are placed, carried and
+    // kept upright in the player's own frame — WorldUI/Grab/WindowTilt.cs, which reads
+    // LiveTiltSwing below.
+    //
+    // FIRST TILTED HEADSET ROUND (2026-12-22, build 2a3beca0e-dirty, VirtualDesktopXR
+    // runtime, tilt 60): the tilt itself works. One defect was reported and is fixed by
+    // switching the head-turn re-aim channel off — report, cause and numbers are on
+    // HeadTurnReaimEnabled in VRRigDriver.cs. Nothing else in the paragraph above was
+    // exercised deliberately in that round.
+    // RE-PARKING = make this property return 0f again and remove the curated row.
     // =======================================================================================
 
-    /// <summary>Effective tilt target — FORCED TO 0 while the feature is parked (see above).
-    /// Was: <c>Plugin.WorldTiltDegrees != null ? Mathf.Clamp(Plugin.WorldTiltDegrees.Value, 0f, 60f) : 0f</c>.</summary>
-    private static float TargetTiltDegrees => 0f;
+    /// <summary>Effective tilt target in degrees: [Rig] WorldTiltDegrees clamped to its
+    /// declared 0-60 range, 0 while the entry is unbound.</summary>
+    private static float TargetTiltDegrees =>
+        Plugin.WorldTiltDegrees != null ? Mathf.Clamp(Plugin.WorldTiltDegrees.Value, 0f, 60f) : 0f;
 
     /// <summary>
     /// The yaw-only (horizon-aligned) part of a rig rotation, via swing–twist decomposition
@@ -90,6 +113,58 @@ internal sealed partial class VRRigDriver
             return Quaternion.identity;
         Vector3 axis = yawOnly * Quaternion.AngleAxis(drv._tiltAimYawDeg, Vector3.up) * Vector3.right;
         return Quaternion.AngleAxis(drv._tiltApplied, axis);
+    }
+
+    // ---- what the rest of the mod may ask about the tilt (2026-12) -------------------------
+
+    /// <summary>True while the scenario rig carries a non-zero tilt. Read by <see cref="SnapTurn"/>
+    /// for its tilted-only smooth-turn deadzone.</summary>
+    internal static bool WorldTiltActive
+    {
+        get
+        {
+            VRRigDriver? drv = Instance;
+            return drv != null && drv._kind == RigKind.Scenario && drv._tiltApplied > 0f;
+        }
+    }
+
+    /// <summary>Latched the first time any rig applies a non-zero tilt, never cleared. It is the
+    /// gate that keeps the window-uprighting pass (<c>WorldUI.WindowTilt</c>) at ZERO work and
+    /// zero writes in a session that never tilts — the tilt-0 bit-identical invariant, extended
+    /// to the one consumer the tilt has outside this class.</summary>
+    internal static bool TiltEverApplied { get; private set; }
+
+    /// <summary>
+    /// The tilt SWING the rig carries RIGHT NOW, read off the rig transform itself: for a pose
+    /// <c>T ∘ Y</c> it is <c>pose ∘ YawOnly(pose)⁻¹ = T</c> exactly (see <see cref="YawOnly"/>).
+    /// Identity while the tilt is off or no scenario rig exists.
+    ///
+    /// <para>WHY NOT <see cref="WorldTiltRotation"/>: that one is published once per frame by
+    /// <see cref="TickWorldTilt"/> in LateUpdate, while a stick turn yaws the rig in Update — and
+    /// a yaw CO-ROTATES the swing (R∘(T∘Y) = (R T R⁻¹)∘(R Y)). A window uprighted from the
+    /// published value during a smooth turn would lean by one frame of yaw for as long as the
+    /// stick is held. The transform is always current.</para>
+    ///
+    /// <para>The one case the transform is NOT trusted: a writer that flattens the rig and lets
+    /// the tick re-tilt it the same frame (recenter, retry restore, the spawn ring). Between
+    /// those two writes the rig's swing is 0 although the player never sees an untilted world,
+    /// so a swing whose magnitude disagrees with the applied tilt falls back to the published
+    /// frame instead of flattening every window for one frame.</para>
+    /// </summary>
+    internal static Quaternion LiveTiltSwing
+    {
+        get
+        {
+            VRRigDriver? drv = Instance;
+            if (drv == null || drv._kind != RigKind.Scenario || drv._tiltApplied <= 0f
+                || drv._rigRoot == null)
+                return Quaternion.identity;
+            Quaternion current = drv._rigRoot.transform.rotation;
+            Quaternion swing = current * Quaternion.Inverse(YawOnly(current));
+            return Mathf.Abs(Quaternion.Angle(Quaternion.identity, swing) - drv._tiltApplied) <= 0.5f
+                ? swing
+                : WorldTiltRotation;
+        }
     }
 
     // ---- grab-motion-masked aim consumption (round 7) --------------------------------------
@@ -188,14 +263,18 @@ internal sealed partial class VRRigDriver
     /// the rig-yaw factor is Demeo's yaw-parent/tilt-child chain (co-rotates exactly
     /// with stick turns/world-grab, zero writes), and the aim factor keeps the tilt
     /// tipping toward the VIEW direction. The aim is updated ONLY under perceptual
-    /// masking: instantly at masked events (recenter/stick turn — Demeo's
+    /// masking: instantly at recenter (Demeo's
     /// InputTracking.Recenter analog), gradually at a subthreshold gain while the
-    /// head itself rotates fast (redirected rotation), and — round 7 — in proportion
+    /// head itself rotates fast (redirected rotation — SWITCHED OFF 2026-12, it was
+    /// visible; see <c>HeadTurnReaimEnabled</c>), and — round 7 — in proportion
     /// to the world motion an active grab actually applies each frame
     /// (<see cref="NotifyWorldGrabMotion"/>; a grab that merely PRESSES or RELEASES
     /// the stick moves nothing and therefore re-aims nothing). Under head-only motion
     /// below the masking threshold every input to the desired pose is constant, so
     /// desired == current and no transform write happens — the world is bit-frozen.
+    /// Stick turns never re-aim: they rotate the existing plane about world up, even when
+    /// the player looks off-board. The old instant re-aim visibly snapped that plane before
+    /// smooth turning began; recenter remains the only explicit re-aim event.
     ///
     /// Per-frame reconstruction (not an incremental delta) is what makes every composition
     /// free: recenter and rig rebuilds re-run their yaw-only math and the tilt re-applies
@@ -259,6 +338,8 @@ internal sealed partial class VRRigDriver
         float tweenT = Mathf.Clamp01((Time.unscaledTime - _tiltTweenStartTime) / TiltTweenSeconds);
         float appliedBefore = _tiltApplied;
         _tiltApplied = Mathf.Lerp(_tiltTweenFrom, target, tweenT);
+        if (_tiltApplied > 0f)
+            TiltEverApplied = true;
         // A tween CONTINUATION frame (edge already consumed changeTrigger) is still a
         // magnitude write of the user's config click: attribute it "config-change", never
         // the 'rig-pose-heal' unattributed-writer alarm, and keep the FocusPoint orbit.
@@ -286,7 +367,7 @@ internal sealed partial class VRRigDriver
             aimError = Mathf.DeltaAngle(_tiltAimYawDeg, headYawDeg);
             if (_axisSnapReason != null || seedAimFromHead)
             {
-                // MASKED EVENT: the world is already jumping (recenter, stick turn) or
+                // MASKED EVENT: an explicit recenter is already jumping the world, or
                 // the tilt is still flat — consume the whole error at once, invisibly.
                 // This is exactly Demeo's recenter mechanism (InputTracking.Recenter
                 // absorbs the head yaw into the root behind a fade). World-grab
@@ -297,9 +378,12 @@ internal sealed partial class VRRigDriver
                 _tiltAimYawDeg = headYawDeg;
                 aimError = 0f;
             }
-            else if (Mathf.Abs(headRate) >= MaskedReaimHeadRateDps
+            else if (HeadTurnReaimEnabled
+                     && Mathf.Abs(headRate) >= MaskedReaimHeadRateDps
                      && Mathf.Abs(aimError) > MaskedReaimDeadbandDeg)
             {
+                // SWITCHED OFF 2026-12 — this branch is not taken (HeadTurnReaimEnabled,
+                // VRRigDriver.cs: it visibly moved the world on every fast head turn).
                 // MASKED ROTATION (redirected-rotation, subthreshold gain): correct
                 // toward the view ONLY while the head itself rotates fast enough to
                 // mask it. The gate re-evaluates every frame from the CURRENT head
@@ -343,9 +427,9 @@ internal sealed partial class VRRigDriver
             : yawOnly;
 
         // Publish the perceived-level frame: the tilt factor of the pose this frame asserts.
-        // Consumers compose "level for the player" as WorldTiltRotation * pose. (No consumer
-        // right now — the control board was decoupled from the tilt, user decision 2026-08;
-        // see the property doc for why it stays published.)
+        // Consumers compose "level for the player" as WorldTiltRotation * pose. (Read by
+        // LiveTiltSwing as its fallback; floated windows go through that property — see
+        // WorldUI/Grab/WindowTilt.cs. The control board stays decoupled, user decision 2026-08.)
         WorldTiltRotation = _tiltApplied > 0f
             ? Quaternion.AngleAxis(_tiltApplied, axis)
             : Quaternion.identity;
@@ -388,8 +472,8 @@ internal sealed partial class VRRigDriver
 
             // CHANGE-ATTRIBUTED write (hardware-log contract): every world motion the
             // tilt system causes is logged with its trigger — a locomotion event
-            // (NotifyTiltAxisSnap reason, e.g. recenter's yaw-flatten + instant re-aim
-            // healed here), the user's tilt config click INCLUDING its tween continuation
+            // (recenter's yaw-flatten + instant re-aim healed here), the user's tilt
+            // config click INCLUDING its tween continuation
             // frames (magnitudeStep — the edge frame consumes changeTrigger, the ramp
             // frames must not fall through to the alarm), an active world grab
             // (tilt-consistent since Bug A — only its head-rate re-aim steps and the

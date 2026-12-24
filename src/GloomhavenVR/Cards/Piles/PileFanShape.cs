@@ -131,9 +131,16 @@ internal static class PileFanShape
         Vector3 away = t.position - head.transform.position;
         if (away.sqrMagnitude < 1e-6f)
             return;
-        // +Z points away from the viewer (uGUI/sprites read from -Z); tilt back a touch.
-        t.rotation = Quaternion.LookRotation(away.normalized, Vector3.up)
-                     * Quaternion.Euler(ReadingPitchDegrees, 0f, 0f);
+        t.rotation = Facing(away, head.transform.up);
+    }
+
+    /// <summary>Shared owner-head reading frame for the two local pile fans and their remote
+    /// mirrors. The fan stays anchored to the board, but its cards follow the owner's head
+    /// up (including world tilt), not the viewer's horizon; preserve the existing -12° pitch.</summary>
+    internal static Quaternion Facing(Vector3 away, Vector3 headUp, float pitchDegrees = ReadingPitchDegrees)
+    {
+        CardFanLayout.ReadingFrame(away, headUp, out Vector3 forward, out _, out Vector3 up);
+        return Quaternion.LookRotation(forward, up) * Quaternion.Euler(pitchDegrees, 0f, 0f);
     }
 
     /// <summary>
@@ -150,18 +157,14 @@ internal static class PileFanShape
         if (head == null)
             return;
         Transform headT = head.transform;
-        Vector3 flatForward = headT.forward;
-        flatForward.y = 0f;
-        if (flatForward.sqrMagnitude < 1e-4f)
-            flatForward = Vector3.forward;
-        flatForward.Normalize();
+        Quaternion swing = WorldUI.WindowTilt.Swing;
+        Vector3 flatForward = WorldUI.PrivateViewTilt.Forward(swing, headT.forward);
 
         float scale = t.parent != null ? t.parent.lossyScale.x : 1f;
         Vector3 pos = headT.position
                       + flatForward * (CardsConfig.TrayForward.Value * 0.9f * scale)
-                      + Vector3.up * (-(CardsConfig.TrayDown.Value - 0.22f) * scale);
+                      + WorldUI.PrivateViewTilt.Up(swing) * (-(CardsConfig.TrayDown.Value - 0.22f) * scale);
         t.position = pos;
-        t.rotation = Quaternion.LookRotation(flatForward, Vector3.up)
-                     * Quaternion.Euler(ReadingPitchDegrees, 0f, 0f);
+        t.rotation = Facing(flatForward, headT.up);
     }
 }

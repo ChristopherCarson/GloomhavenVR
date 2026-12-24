@@ -421,8 +421,8 @@ internal sealed class CardFan
         }
         Camera? head = VRRigDriver.HeadCamera != null ? VRRigDriver.HeadCamera : Camera.main;
         Vector3 away = head != null ? pos - head.transform.position : Vector3.zero;
-        rot = away.sqrMagnitude > 1e-6f
-            ? FanReadingRotation(away, FanPitchLive())
+        rot = head != null && away.sqrMagnitude > 1e-6f
+            ? FanReadingRotation(away, FanPitchLive(), head.transform.up)
             : _root != null ? _root.rotation
             : palm != null ? palm.rotation
             : Quaternion.identity;
@@ -1320,8 +1320,8 @@ internal sealed class CardFan
             if (away.sqrMagnitude < 1e-6f)
                 return;
 
-            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward);
-            Quaternion wantedRot = FanReadingRotation(away, pitch, biasYaw);
+            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward, head.transform.up);
+            Quaternion wantedRot = FanReadingRotation(away, pitch, head.transform.up, biasYaw);
             if (snap)
                 _root.rotation = wantedRot;
             else
@@ -1345,8 +1345,8 @@ internal sealed class CardFan
             Vector3 away = _root.position - headPos;
             if (away.sqrMagnitude < 1e-6f)
                 return;
-            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward);
-            _root.rotation = FanReadingRotation(away, pitch, biasYaw);
+            float biasYaw = ResolveGazeBiasYaw(away, head.transform.forward, head.transform.up);
+            _root.rotation = FanReadingRotation(away, pitch, head.transform.up, biasYaw);
         }
 
         // Advance active multi-row choreography (cross-row flights, smoothed row-local hover
@@ -1379,21 +1379,24 @@ internal sealed class CardFan
 
     /// <summary>
     /// Shared reading-plane rotation for the palm hand fan, arrival seat, empty-hand hint and
-    /// multiplayer mirror (<c>Net.RemoteHandFan</c>). Positive <paramref name="pitchDegrees"/>
-    /// leans the top edge of the cards closer to the viewer around the fan's local horizontal axis.
+    /// multiplayer mirror (<c>Net.RemoteHandFan</c>). The head's up keeps the fan upright in
+    /// the player's frame (including world tilt and physical head roll), not the world's horizon.
+    /// Positive <paramref name="pitchDegrees"/> leans the top edge closer to the viewer around
+    /// the fan's local horizontal axis.
     /// </summary>
-    internal static Quaternion FanReadingRotation(Vector3 away, float pitchDegrees, float biasYaw = 0f)
+    internal static Quaternion FanReadingRotation(Vector3 away, float pitchDegrees, Vector3 headUp, float biasYaw = 0f)
     {
-        Quaternion facing = Quaternion.LookRotation(away.normalized, Vector3.up);
+        CardFanLayout.ReadingFrame(away, headUp, out Vector3 forward, out _, out Vector3 up);
+        Quaternion facing = Quaternion.LookRotation(forward, up);
         if (biasYaw != 0f)
-            facing = Quaternion.AngleAxis(biasYaw, Vector3.up) * facing;
+            facing = Quaternion.AngleAxis(biasYaw, CardFanLayout.ReadingUp(headUp)) * facing;
         return pitchDegrees != 0f ? facing * Quaternion.Euler(-pitchDegrees, 0f, 0f) : facing;
     }
 
-    private float ResolveGazeBiasYaw(Vector3 away, Vector3 headForward)
+    private float ResolveGazeBiasYaw(Vector3 away, Vector3 headForward, Vector3 headUp)
     {
         if (CardsConfig.FanGazeBias.Value)
-            return UpdateGazeBias(away, headForward);
+            return UpdateGazeBias(away, headForward, headUp);
         if (_gazeBiasYaw != 0f || _gazeSide != 0)
         {
             _gazeBiasYaw = 0f;
@@ -1406,8 +1409,8 @@ internal sealed class CardFan
 
     // Gaze-responsive fan facing (edge-read fix). LOCAL tunables with sane defaults until the
     // orchestrator promotes them to live-tunable CardsConfig "Fan" entries — mirrors the
-    // FanInsertGapFactor precedent above. All are pure yaw about world up (matching the fan's
-    // horizontal arc); head PITCH is projected out so looking down at the fan adds no bias.
+    // FanInsertGapFactor precedent above. All are pure yaw about head up (matching the fan's
+    // reading frame); head PITCH is projected out so looking down at the fan adds no bias.
 
     // ROUND-2 AUDIT NOTE (the settings panel labels the FanGazeBias toggle "Blick-Neigung", so it is the
     // first suspect for any "felt threshold" report): this block is NOT a source of a discontinuity. The
@@ -1450,7 +1453,7 @@ internal sealed class CardFan
     /// card selection (like the fan-out reveal).</summary>
     private const float GazeBiasSmoothing = 9f;
 
-    /// <summary>Eased state: extra yaw (deg, about world up) currently applied to the fan facing.</summary>
+    /// <summary>Eased state: extra yaw (deg, about head up) currently applied to the fan facing.</summary>
     private float _gazeBiasYaw;
 
     /// <summary>Hysteresis state: which side the gaze bias is currently COMMITTED to (0 = center/none,
@@ -1464,11 +1467,11 @@ internal sealed class CardFan
     /// <summary>
     /// Compute + ease the gaze-facing bias. <paramref name="away"/> is head->fan (the base
     /// billboard forward); <paramref name="headForward"/> is the gaze. Returns the eased extra yaw
-    /// in degrees about world up (0 = no bias / within the center dead zone). Allocation-free.
+    /// in degrees about head up (0 = no bias / within the center dead zone). Allocation-free.
     /// </summary>
-    private float UpdateGazeBias(Vector3 away, Vector3 headForward)
+    private float UpdateGazeBias(Vector3 away, Vector3 headForward, Vector3 headUp)
     {
-        Vector3 up = Vector3.up;
+        Vector3 up = CardFanLayout.ReadingUp(headUp);
         Vector3 awayH = Vector3.ProjectOnPlane(away, up);
         Vector3 gazeH = Vector3.ProjectOnPlane(headForward, up);
 

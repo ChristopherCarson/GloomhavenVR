@@ -726,6 +726,38 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
     private BoxCollider? _grabZone;
     private PanelGrabHandle? _handle;
 
+    /// <summary>The tilt swing <see cref="FollowWorldTilt"/> last asserted on the frame. Identity
+    /// for the whole life of a window in a session that never tilts.</summary>
+    private Quaternion _tiltAsserted = Quaternion.identity;
+
+    /// <summary>The swing THIS window stands upright in: the local player's tilt for a private
+    /// window, identity for one that is shared for this client — its pose is synchronized 1:1
+    /// and the tilt is local. See <see cref="WindowTilt"/>.</summary>
+    private Quaternion WindowSwing => _shared ? Quaternion.identity : WindowTilt.Swing;
+
+    /// <summary>
+    /// Keep the frame upright for the player as the world tilt changes — see
+    /// <see cref="WindowTilt"/> for the model and <see cref="WindowTilt.Follow"/> for the rule.
+    /// Rotation only, about the frame origin; the window does not move. Called at the top of
+    /// <see cref="Tick"/> and again in <see cref="LateSyncHost"/> (after the handle's Update and
+    /// the release tween have had their say), so whatever wrote the frame this frame, the host
+    /// is drawn from an upright one. Announced to the pose lock, which re-baselines on it
+    /// without counting it as a write: it is the window holding still in the player's room.
+    /// </summary>
+    private void FollowWorldTilt()
+    {
+        if (_frame == null || !WindowTilt.Engaged)
+            return;
+        Quaternion now = WindowSwing;
+        bool turn = WindowTilt.Follow(_tiltAsserted, now, _frame.rotation, out Quaternion target);
+        _tiltAsserted = now;
+        if (!turn)
+            return;
+        PanelPoseWatch.Announce(_panel, PanelPoseWatch.Writer.WorldTilt,
+            "keeping the window upright for the player under the world tilt");
+        _frame.rotation = target;
+    }
+
     /// <summary>
     /// THE SHARED SETTLE RULE, one instance per size term and per window — the answer to the
     /// 2026-09-03 report, which asked for the handle's size flicker to be suppressed <i>"allgemein"</i>
@@ -822,6 +854,7 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
         // Item 2: snapshot the diorama scale now — the menu keeps THIS size regardless of later zoom.
         _spawnWorldScale = Mathf.Max(PanelLayout.WorldScale, 0.01f);
         _spawnSharedWorldScale = SharedWindowSize.ReferenceWorldScale;
+        _tiltAsserted = Quaternion.identity; // this class is reused across re-opens
         EnsureFrame();
         if (_frame != null && panel.HostGo != null)
         {
@@ -930,11 +963,12 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
         && _holder != null && _holder.gameObject.activeInHierarchy;
 
     // Carry the yaw with the hand like the combat log — nothing else authors the
-    // modal's rotation, so there is no two-writer jitter. Level in the plain WORLD
-    // frame: floated windows are not part of the item-11 "board stays level for its
-    // owner" contract, so they keep their historic behavior under a world tilt.
+    // modal's rotation, so there is no two-writer jitter. Level in the PLAYER'S frame
+    // (2026-12, see WindowTilt): the tilt swing for a private window, so the carry yaws
+    // about the up axis the player's own body has, and plain world level for a shared
+    // one. Identity whenever the world is not tilted — the historic behavior, bit for bit.
     PanelCarryMode IPanelGrabOwner.CarryMode => PanelCarryMode.Level;
-    Quaternion IPanelGrabOwner.GrabLevelFrame => Quaternion.identity;
+    Quaternion IPanelGrabOwner.GrabLevelFrame => WindowSwing;
     Vector2 IPanelGrabOwner.GrabPitchLimits => new(-180f, 180f);
 
     /// <summary>Modal windows have no apparent-size ruling — the handle's generic factor range
@@ -1043,7 +1077,9 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
                         + "authored pixels)";
         }
 
-        Quaternion facing = PanelPlacement.Facing(pivot, head.transform.position);
+        // Upright in the PLAYER'S frame (WindowTilt): the plain PanelPlacement.Facing whenever the
+        // world is not tilted or the window is shared.
+        Quaternion facing = WindowTilt.Facing(WindowSwing, pivot, head.transform.position);
         // Nothing to say (and nothing to write) when the drag already left it facing the player.
         // The fallback warning is deliberately BELOW this line: a release that turns nothing has not
         // used the wrong pivot for anything, and a warning on every such release would be the noise
@@ -1188,6 +1224,7 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
         EnsureFrame();
         if (_holder == null || _frame == null)
             return;
+        FollowWorldTilt();
 
         // Item 2 (no auto-scale with world zoom): the menu SIZE uses the diorama scale CAPTURED
         // ONCE at spawn (_spawnWorldScale), NOT the live PanelLayout.WorldScale — so zooming the
@@ -1309,6 +1346,8 @@ internal sealed class GrabbableModal : IPanelGrabOwner, IPanelGrabAuthority
         if (_reFaceTween.Advance(_frame))
             PanelPoseWatch.Announce(_panel, PanelPoseWatch.Writer.UserGrab,
                 "the player's release re-face animation");
+        // After the handle's Update and the release tween, before the host is drawn from the frame.
+        FollowWorldTilt();
         float factor = Mathf.Clamp(_frame.localScale.x, PanelGrabHandle.MinScale, PanelGrabHandle.MaxScale);
         float metersPerPixel = WorldUIConfig.CanvasScaleMm.Value * 0.001f;
         Transform host = _panel.HostGo.transform;

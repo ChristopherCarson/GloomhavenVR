@@ -35,9 +35,10 @@ namespace GloomhavenVR.WorldUI;
 /// the same grid, so the two inputs speak one unit. Since ModBuild 271 there is no bare slider
 /// left in the menu at all, so this file's answers now reach every bounded row there is.</para>
 ///
-/// <para>THIRTEEN OF THE SIXTEEN ARE LIVE NOW; the other three are not, and neither is a bug:
-/// <c>Rig/WorldTiltDegrees</c> has no row at all (the feature is parked, the step is kept for its
-/// revival), and <c>Net/MaskId</c> and <c>Comfort/SnapTurnDegrees</c> are named-preset DROPDOWNS —
+/// <para>THIRTEEN OF THE SIXTEEN WERE LIVE THEN; the other three were not, and neither was a bug:
+/// <c>Rig/WorldTiltDegrees</c> had no row at all while the feature was parked (2026-08; revived
+/// 2026-12, so its 5° step is read again), and <c>Net/MaskId</c> and
+/// <c>Comfort/SnapTurnDegrees</c> are named-preset DROPDOWNS —
 /// a dropdown reads no step either, and for both of them that is the correct control (a mask is an
 /// enumeration; six snap angles are a list, not a continuum). <c>SnapTurnDegrees</c> is the one the
 /// audit expected the new builder to revive; its 15° argument is now the argument for the FIVE
@@ -129,8 +130,8 @@ internal static class ConfigSteps
         // ---- The retired "Komfort ▸ Tisch & Welt" block -------------------------------------
         // Rig/WorldScale is GONE (2026-08: the "Tischgröße" setting was removed, legacy no-op)
         // and so is Comfort/TableHeightOffset (2026-08: "Tischhöhe" removed — free locomotion
-        // replaced it, see Rig/ComfortSettings.cs). Only the parked tilt keeps a step here.
-        ["Rig/WorldTiltDegrees"] = 5d,           // PARKED feature — kept for its revival; row gone
+        // replaced it, see Rig/ComfortSettings.cs). Only the tilt keeps a step here.
+        ["Rig/WorldTiltDegrees"] = 5d,           // revived 2026-12 (parked 2026-08); row under Komfort ▸ Welt greifen
 
         // ---- Erweitert ▸ the walk-in stand-down ------------------------------------------
         // A THRESHOLD IN METRES IS NOT AN OFFSET IN METRES. The suffix table below spells the

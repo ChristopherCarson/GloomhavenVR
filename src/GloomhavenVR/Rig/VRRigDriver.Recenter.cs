@@ -147,7 +147,7 @@ internal sealed partial class VRRigDriver
         // MASKED RE-AIM event: TickWorldTilt instantly re-aims the tilt at the current
         // view yaw, exactly what Demeo's recenter does by absorbing the head yaw into
         // the avatar root (InputTracking.Recenter / AvatarController.cs:684-694).
-        _axisSnapReason = "recenter";
+        NotifyTiltAxisSnap("recenter");
 
         // ---- RULE 1: THE ARRIVAL SEAT'S GEOMETRY, at an azimuth nobody re-solves ---------------
         // Read the board NOW (not at arrival) and at the CURRENT rig scale, so a player who has

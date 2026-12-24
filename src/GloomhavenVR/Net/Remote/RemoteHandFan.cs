@@ -58,9 +58,9 @@ namespace GloomhavenVR.Net;
 /// transmitted, and no extras flag or reserved bit is spent:
 ///   * ANCHOR — one palm standoff up the PALM normal of the peer's own <c>Rig.PalmCenter</c>
 ///     (<see cref="RemoteAvatar.PalmAnchorFor"/>), the transform the owner's fan is parented to.
-///   * FACING / rotation about the palm — <c>LookRotation(fanPos − ownerHeadPos, Vector3.up)</c>,
-///     the same rule and the same world-up reference CardFan.Tick uses. The fan does NOT roll with
-///     the palm on either side, so nothing about wrist twist needs syncing.
+///   * FACING / rotation about the palm — <c>LookRotation(fanPos − ownerHeadPos, ownerHeadUp)</c>,
+///     the same head-up reference CardFan.Tick uses. The fan does NOT roll with the palm on
+///     either side; the owner's head pose already carries world tilt and physical head roll.
 ///   * PER-CARD LAYOUT — arc angle, roll, curvature-by-fill, z-stagger, the per-card TOE-IN at the
 ///     owner's head, and the depth BOW with its gaze relief and stacking clamp (see
 ///     <see cref="LayoutCards"/>), plus the fan-out reveal timing.
@@ -4736,13 +4736,13 @@ internal sealed class RemoteHandFan
                 if (away.sqrMagnitude > 1e-6f)
                 {
                     if (_gazeBiasOn)
-                        snapBias = UpdateGazeBias(away, head.forward, clampedDt);
+                        snapBias = UpdateGazeBias(away, head.forward, head.up, clampedDt);
                     else if (_gazeBiasYaw != 0f || _gazeSide != 0)
                     {
                         _gazeBiasYaw = 0f;
                         _gazeSide = 0;
                     }
-                    snapRot = CardFan.FanReadingRotation(away, _pitchDegrees, snapBias);
+                    snapRot = CardFan.FanReadingRotation(away, _pitchDegrees, head.up, snapBias);
                 }
             }
             _facing = snapRot;
@@ -4762,13 +4762,13 @@ internal sealed class RemoteHandFan
                 {
                     float rigidBias = 0f;
                     if (_gazeBiasOn)
-                        rigidBias = UpdateGazeBias(away, head.forward, clampedDt);
+                        rigidBias = UpdateGazeBias(away, head.forward, head.up, clampedDt);
                     else if (_gazeBiasYaw != 0f || _gazeSide != 0)
                     {
                         _gazeBiasYaw = 0f;
                         _gazeSide = 0;
                     }
-                    rigidRot = CardFan.FanReadingRotation(away, _pitchDegrees, rigidBias);
+                    rigidRot = CardFan.FanReadingRotation(away, _pitchDegrees, head.up, rigidBias);
                 }
             }
             _facing = rigidRot;
@@ -4814,13 +4814,13 @@ internal sealed class RemoteHandFan
             {
                 float biasYaw = 0f;
                 if (_gazeBiasOn)
-                    biasYaw = UpdateGazeBias(away, head.forward, clampedDt);
+                    biasYaw = UpdateGazeBias(away, head.forward, head.up, clampedDt);
                 else if (_gazeBiasYaw != 0f || _gazeSide != 0)
                 {
                     _gazeBiasYaw = 0f;
                     _gazeSide = 0;
                 }
-                targetRot = CardFan.FanReadingRotation(away, _pitchDegrees, biasYaw);
+                targetRot = CardFan.FanReadingRotation(away, _pitchDegrees, head.up, biasYaw);
             }
         }
         float rotBlend = 1f - Mathf.Exp(-Mathf.Min(_followSmoothing, 10f) * clampedDt);
@@ -4829,10 +4829,10 @@ internal sealed class RemoteHandFan
     }
 
     /// <summary>Compose the eased gaze-bias yaw onto the base billboard — CardFan.Tick's
-    /// <c>AngleAxis(biasYaw, up) * baseFacing</c>, including its exact-zero short circuit so a fan
+    /// <c>AngleAxis(biasYaw, headUp) * baseFacing</c>, including its exact-zero short circuit so a fan
     /// with the toggle off is handed the identical quaternion this file always produced.</summary>
-    private static Quaternion ApplyGazeBias(Quaternion baseFacing, float biasYaw)
-        => biasYaw != 0f ? Quaternion.AngleAxis(biasYaw, Vector3.up) * baseFacing : baseFacing;
+    private static Quaternion ApplyGazeBias(Quaternion baseFacing, float biasYaw, Vector3 headUp)
+        => biasYaw != 0f ? Quaternion.AngleAxis(biasYaw, CardFanLayout.ReadingUp(headUp)) * baseFacing : baseFacing;
 
     /// <summary>
     /// Arc the card slabs in the fan-local frame, reproducing CardFan.Relayout. Positions are real
@@ -4879,9 +4879,10 @@ internal sealed class RemoteHandFan
 
     internal static Quaternion ClosedFlightRotation(RemoteAvatar owner, Vector3 world)
     {
-        Vector3 away = owner.HeadHolder != null ? world - owner.HeadHolder.position : Vector3.zero;
-        if (away.sqrMagnitude > 1e-6f)
-            return CardFan.FanReadingRotation(away, owner.BoardTuning.FanPitchDegrees);
+        Transform? head = owner.HeadHolder;
+        Vector3 away = head != null ? world - head.position : Vector3.zero;
+        if (head != null && away.sqrMagnitude > 1e-6f)
+            return CardFan.FanReadingRotation(away, owner.BoardTuning.FanPitchDegrees, head.up);
         Transform? holder = owner.NonDominantHandHolder;
         return holder != null ? (owner.PalmAnchorFor(holder) ?? holder).rotation : Quaternion.identity;
     }
@@ -5488,7 +5489,7 @@ internal sealed class RemoteHandFan
 
     // ----------------------------------------------------------------- gaze-facing bias (derived) --
     // [Cards] FanGazeBias, ported from CardFan.UpdateGazeBias term for term: an eased extra YAW about
-    // world up that turns the whole fan ROOT partway toward where the owner is looking, so the
+    // owner head up that turns the whole fan ROOT partway toward where the owner is looking, so the
     // looked-at end of the arc tips toward them. OPT-IN and OFF in the shipped config, so every fan
     // drawn today is unchanged — biasYaw stays exactly 0 and ApplyGazeBias returns the billboard.
     //
@@ -5556,7 +5557,7 @@ internal sealed class RemoteHandFan
     /// there is no rate here for an owner to have tuned out from under the mirror.</summary>
     private const float GazeBiasSmoothing = 9f;
 
-    /// <summary>Eased state: extra yaw (deg about world up) currently applied to this fan's root —
+    /// <summary>Eased state: extra yaw (deg about owner head up) currently applied to this fan's root —
     /// CardFan._gazeBiasYaw.</summary>
     private float _gazeBiasYaw;
 
@@ -5571,12 +5572,12 @@ internal sealed class RemoteHandFan
     /// <summary>
     /// Compute + ease the owner's gaze-facing bias — CardFan.UpdateGazeBias, term for term.
     /// <paramref name="away"/> is head->fan (the base billboard forward), <paramref name="headForward"/>
-    /// is their gaze, and the return is the eased extra yaw in degrees about world up (0 = inside the
+    /// is their gaze, and the return is the eased extra yaw in degrees about owner head up (0 = inside the
     /// centre dead zone, or eased back below the 0.05° floor). Allocation-free.
     /// </summary>
-    private float UpdateGazeBias(Vector3 away, Vector3 headForward, float dt)
+    private float UpdateGazeBias(Vector3 away, Vector3 headForward, Vector3 headUp, float dt)
     {
-        Vector3 up = Vector3.up;
+        Vector3 up = CardFanLayout.ReadingUp(headUp);
         Vector3 awayH = Vector3.ProjectOnPlane(away, up);
         Vector3 gazeH = Vector3.ProjectOnPlane(headForward, up);
 

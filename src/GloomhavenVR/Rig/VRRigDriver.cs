@@ -394,14 +394,18 @@ internal sealed partial class VRRigDriver : MonoBehaviour
     // re-anchors the root yaw to the head yaw. We replicate that and close the
     // remaining gap (physical turning between events) with three channels, all writing
     // ONLY the head-local aim yaw _tiltAimYawDeg that the axis is composed with:
-    //   1. MASKED EVENTS (the Demeo-faithful part): recenter and stick turn instantly
-    //      set aim = head yaw — the world is already jumping, so the re-aim is
-    //      invisible. World-grab press/release is NOT such an event (round 7): at
+    //   1. MASKED EVENTS (the Demeo-faithful part): recenter instantly sets aim =
+    //      head yaw behind the explicit reseat. Stick turns do NOT re-aim: the world
+    //      turns on its existing tilt plane, even if the player looks off-board.
+    //      World-grab press/release is NOT such an event (round 7): at
     //      those instants the grab has not moved the world yet, so the old instant
     //      consume was an unmasked scene jump whenever room-scale movement had
     //      banked a large view error (hardware log: 24° residual healed in one
     //      frame at stick press);
-    //   2. MASKED ROTATION (redirected-rotation technique, subthreshold gain): while
+    //   2. MASKED ROTATION — SWITCHED OFF 2026-12 (HeadTurnReaimEnabled below: the
+    //      first tilted headset round found it plainly visible, and the sin(tilt)
+    //      figure in this paragraph understates the induced motion). As designed
+    //      (redirected-rotation technique, subthreshold gain): while
     //      the head yaws faster than [Rig] MaskedReaimHeadRate (default 30°/s), the
     //      aim rotates toward the view at MaskedReaimGain (default 15%) of the head's
     //      own angular speed — far below the ~20% rotation-gain detection threshold,
@@ -440,8 +444,11 @@ internal sealed partial class VRRigDriver : MonoBehaviour
     /// axis)</c> factor of the rig pose, identity while the tilt is off or no scenario rig
     /// exists. This IS the player's perceived-level frame: physical-up maps to
     /// <c>this * Vector3.up</c>, so anything that must READ AS LEVEL to the local player
-    /// composes its world pose as <c>WorldTiltRotation * levelPose</c>. CURRENTLY UNCONSUMED:
-    /// the control board (item 11) was its only reader until the user decoupled the board from
+    /// composes its world pose as <c>WorldTiltRotation * levelPose</c>. Its one reader is
+    /// <see cref="LiveTiltSwing"/>, as the fallback for a frame in which a writer has flattened
+    /// the rig; floated windows read that property, not this one, because a stick turn co-rotates
+    /// the swing between two publications of it. The control board (item 11) was the original
+    /// reader until the user decoupled the board from
     /// the tilt entirely (decision 2026-08 — the board stays world-static and is laid out
     /// manually); the frame stays published because the rig is its single honest source and a
     /// future consumer must not have to re-derive it. Written once per
@@ -469,6 +476,47 @@ internal sealed partial class VRRigDriver : MonoBehaviour
     private float _burstLastStepTime;
     private float _burstPeakHeadRate;  // deg/s
 
+    /// <summary>
+    /// Whether the head-turn re-aim (channel 2, "masked rotation") runs. OFF since 2026-12.
+    ///
+    /// <para>REPORT (contributor, first tilted headset round, 2026-12-22, tilt 60): "the world
+    /// tilts a little on what I think would be the y plane when the user looks left or
+    /// right."</para>
+    ///
+    /// <para>CAUSE. With head-only motion, channel 2 is the single writer of
+    /// <c>_tiltAimYawDeg</c>: while the head yaws faster than MaskedReaimHeadRate (30°/s) with
+    /// more than MaskedReaimDeadband (5°) of view error, it turns the tilt axis toward the
+    /// view at MaskedReaimGain (15%) of the head's speed, and TickWorldTilt heals that axis
+    /// change by rotating the rig about the head. Turning the axis by δ about world up rotates
+    /// the world by R_up(δ)·R_(T·up)(−δ), i.e. by 2·sin(tilt/2)·δ about the direction
+    /// up − T·up — mostly a ROLL about the horizontal direction the tilt tips along, which is
+    /// what was reported. The round-6 note above estimated the factor as sin(tilt); the exact
+    /// 2·sin(tilt/2) is 0.26 / 0.52 / 0.77 / 1.00 at 15° / 30° / 45° / 60°, so at 60° the
+    /// world moves at the full 15% of head speed (a 60° glance swings it about 8°).</para>
+    ///
+    /// <para>EVIDENCE AND ITS LIMIT. Source-proven (the only aim writer reachable without a
+    /// recenter, config click or grab) and the factor was checked numerically; it
+    /// is NOT log-confirmed — the 'masked re-aim burst' line is Debug-only and that round
+    /// logged at Info. If head-only motion still moves the world with this off, the next
+    /// suspect is an external rig writer: look for 'WorldTilt change [rig-pose-heal]' at
+    /// Debug.</para>
+    ///
+    /// <para>REJECTED. (a) Defaulting MaskedReaimGain to 0: the three entries stayed bound
+    /// while the tilt was parked, so every existing .cfg already holds 0.15 and a new default
+    /// would reach nobody. (b) A smaller gain or a higher threshold: any non-zero gain moves
+    /// the world under head-only motion, and the shipped values were already the ones argued
+    /// to be imperceptible.</para>
+    ///
+    /// <para>WHAT IS LEFT. The tilt direction changes at recenter (instantly), when the tilt
+    /// is raised from flat, and in proportion to world-grab motion
+    /// — Demeo's own model, which has no head follow at all. A player who physically walks
+    /// round the table keeps the old tilt direction until one of those happens. The three
+    /// [Rig] MaskedReaim* entries stay bound and are marked "LEGACY — no effect" (so the menu
+    /// stops offering them); their readers below are kept for a revival, which is this one
+    /// property plus those three descriptions.</para>
+    /// </summary>
+    private static bool HeadTurnReaimEnabled => false;
+
     /// <summary>[Rig] MaskedReaimHeadRate with unbound-safe default and sane floor.</summary>
     private static float MaskedReaimHeadRateDps =>
         Plugin.MaskedReaimHeadRate != null ? Mathf.Max(5f, Plugin.MaskedReaimHeadRate.Value) : 30f;
@@ -482,23 +530,18 @@ internal sealed partial class VRRigDriver : MonoBehaviour
         Plugin.MaskedReaimDeadband != null ? Mathf.Clamp(Plugin.MaskedReaimDeadband.Value, 0f, 45f) : 5f;
 
     /// <summary>Pending locomotion-event reason for LOG ATTRIBUTION, null when none. Set by
-    /// <see cref="NotifyTiltAxisSnap"/>; consumed by the next TickWorldTilt that actually
-    /// writes the rig pose. Last-wins when several events land in one frame.</summary>
+    /// as a recenter event (see <see cref="NotifyTiltAxisSnap"/>); consumed by the next
+    /// TickWorldTilt that actually writes the rig pose. Last-wins when several events land in one frame.</summary>
     private string? _axisSnapReason;
 
     /// <summary>
-    /// Locomotion-event notification. The rig-yaw part of the axis co-rotates with stick
-    /// turns / world-grab automatically (round-5 Demeo parenting model — nothing to snap),
-    /// but since round 6 these events additionally serve as MASKED RE-AIM opportunities:
-    /// the next TickWorldTilt instantly re-aims the tilt at the current view yaw (aim =
-    /// head-local yaw), which is invisible because the event is already jumping the
-    /// world — the exact Demeo recenter mechanism (InputTracking.Recenter absorbs the
-    /// head yaw behind a fade; provenance on the axis comment block). The reason string
-    /// also ATTRIBUTES the resulting pose write in the WorldTilt change log.
-    /// Callers: recenter and SnapTurn ONLY. World-grab engage/release deliberately does
-    /// NOT call this since round 7 — no masking motion exists at the press/release
-    /// instant; a grab's re-aim is proportional to its applied motion instead
-    /// (<see cref="NotifyWorldGrabMotion"/>).
+    /// Explicit recenter notification: the next TickWorldTilt instantly re-aims the tilt
+    /// at the current view yaw (aim = head-local yaw), as Demeo's InputTracking.Recenter
+    /// absorbs the head yaw behind a fade. The reason also attributes the pose write.
+    /// Stick turns are deliberately NOT callers: their world-up rotation already co-rotates
+    /// the rig-yaw part of the axis, and re-aiming from an off-board head would visibly snap
+    /// the fixed tilt plane before a smooth turn. World-grab engage/release also does not
+    /// call this: its re-aim is proportional to applied motion (<see cref="NotifyWorldGrabMotion"/>).
     /// </summary>
     internal static void NotifyTiltAxisSnap(string reason)
     {

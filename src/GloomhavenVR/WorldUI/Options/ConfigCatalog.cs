@@ -610,9 +610,11 @@ internal static class ConfigCatalog
         // dead entries (WristHud twins, shared hand seats + trims, map-capture knobs, WorldScale,
         // HeldScale family, ForceFarMode, …) were DELETED outright in the 2026-08 dead-settings
         // sweep; what remains marked retired is the deliberate residue: LEGACY-SEED entries that
-        // feed one-time migrations and the parked world tilt ([Rig] WorldTiltDegrees + the three MaskedReaim* companions, kept for
-        // the documented revival). Those stay BOUND so the seeds and the parked tuning survive;
-        // they simply stop being offered.
+        // feed one-time migrations, and the three [Rig] MaskedReaim* dials of the world tilt's
+        // head-turn re-aim, which is switched off (VRRigDriver.HeadTurnReaimEnabled). Those stay
+        // BOUND so the seeds and the tuning survive; they simply stop being offered. ([Rig]
+        // WorldTiltDegrees itself was part of that residue until its 2026-12 revival and is
+        // offered again.)
         if (IsRetired(entry))
         {
             RetiredEntries++;

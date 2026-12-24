@@ -326,6 +326,91 @@ internal static partial class ModalFallback
         return true;
     }
 
+    /// <summary>How far above the player's eye line <see cref="ClearSceneUnderTilt"/> may raise a
+    /// window before it starts pulling it nearer instead. <see cref="PanelPlacement.MaxPitchDeg"/>'s
+    /// value and meaning: the top of the band a panel is still comfortably read in.</summary>
+    private const float TiltMaxRaiseDeg = PanelPlacement.MaxPitchDeg;
+
+    /// <summary>The nearest <see cref="ClearSceneUnderTilt"/> pulls a window toward the eyes (real
+    /// metres). Just above <see cref="PanelPlacement.MinDistance"/>.</summary>
+    private const float TiltMinDistanceMeters = 0.50f;
+
+    /// <summary>
+    /// THE SCENE FLOOR FOR A TILTED PLACEMENT (2026-12, <see cref="WindowTilt"/>). Spawn / refloat /
+    /// re-place only, like every clamp in this file.
+    ///
+    /// <para>WHY THE CHAIN'S OWN FLOOR IS NOT ENOUGH. <see cref="ClampSpawnPose"/> runs on the
+    /// un-tilted head, where "above the board" means above a horizontal plane far below a head
+    /// that has orbited up over the table — so it never fires. Carried back into the world, the
+    /// pose is straight ahead of the player at eye level, and straight ahead of a player whose
+    /// board is tipped up toward him IS the board: at a 60° tilt on the measured seat (eyes
+    /// 0.30 m above and 0.70 m back from the focus) the board surface is ~0.9 m ahead on the eye
+    /// line, and the window would stand at 1.40 m, behind it.</para>
+    ///
+    /// <para>THE RULE is the existing one — the window's bottom edge and grab bar stay above the
+    /// scene height (<see cref="SceneBottomFloorY"/>) — measured in the WORLD, with the window's
+    /// real vertical extent (it leans in world space, so that is its half-height × the world-up
+    /// share of its own up axis). What differs is how it gets there, because "raise it along
+    /// world up" would slide an upright window toward the player's face:</para>
+    /// <list type="number">
+    /// <item>raise it along the PLAYER'S up, to at most <see cref="TiltMaxRaiseDeg"/> above the
+    /// eye line;</item>
+    /// <item>then pull it toward the eyes along the line of sight, no nearer than
+    /// <see cref="TiltMinDistanceMeters"/> — it stays square to the player, only closer;</item>
+    /// <item>then, if the scene still has it, the plain world-up raise, so the guarantee holds.</item>
+    /// </list>
+    /// Returns what it did for the log, or null when the pose already cleared the scene.
+    /// </summary>
+    private static string? ClearSceneUnderTilt(Quaternion swing, Vector3 headPos, Vector2 half,
+        float scale, ref Vector3 pos)
+    {
+        if (!TryGetSceneHeightY(scale, out float sceneY) && !TryGetBoardPlaneY(out sceneY))
+            return null;
+        Vector3 up = swing * Vector3.up;   // the player's up, which is also the window's own
+        float floorY = SceneBottomFloorY(sceneY, half.y * Mathf.Abs(up.y), scale, includeGrabBar: true);
+        if (pos.y >= floorY)
+            return null;
+
+        Vector3 from = pos;
+        Vector3 offset = pos - headPos;
+        float aboveEyeLine = Vector3.Dot(offset, up);
+        float levelDistance = (offset - up * aboveEyeLine).magnitude;
+        float raiseRoom = levelDistance * Mathf.Tan(TiltMaxRaiseDeg * Mathf.Deg2Rad) - aboveEyeLine;
+        float raised = 0f;
+        if (up.y > 1e-3f && raiseRoom > 0f)
+        {
+            raised = Mathf.Min((floorY - pos.y) / up.y, raiseRoom);
+            pos += up * raised;
+        }
+
+        float pulledTo = 1f;
+        if (pos.y < floorY && headPos.y > floorY)
+        {
+            Vector3 toWindow = pos - headPos;
+            float distance = toWindow.magnitude;
+            float nearest = distance > 1e-4f
+                ? Mathf.Min(1f, TiltMinDistanceMeters * scale / distance)
+                : 1f;
+            pulledTo = Mathf.Max((headPos.y - floorY) / (headPos.y - pos.y), nearest);
+            pos = headPos + toWindow * pulledTo;
+        }
+
+        bool lifted = pos.y < floorY;
+        if (lifted)
+            pos.y = floorY;
+
+        float metres = Mathf.Max(scale, 1e-4f);
+        return $"the upright pose ({from.x:F2},{from.y:F2},{from.z:F2}) had its bottom edge or grab "
+               + $"bar below the scene (centre floor y {floorY:F2} at scene height {sceneY:F2}) — "
+               + $"raised {raised / metres:F2} m along the player's up"
+               + (pulledTo < 1f
+                   ? $", pulled to {pulledTo * 100f:F0}% of its distance ("
+                     + $"{(pos - headPos).magnitude / metres:F2} m from the eyes)"
+                   : "")
+               + (lifted ? ", then lifted along world up to the floor" : "")
+               + $" ⇒ ({pos.x:F2},{pos.y:F2},{pos.z:F2})";
+    }
+
     /// <summary>
     /// Request B: clamp a candidate modal spawn position so the window NEVER lands below /
     /// inside the board plane and never down a steep gaze. Two independent clamps, both
@@ -865,8 +950,21 @@ internal static partial class ModalFallback
         /// <summary>Head position at spawn (world) — the origin every clamp measures from.</summary>
         public Vector3 HeadPos;
 
-        /// <summary>Head forward at spawn — the gaze the view-cone clamp rotates back toward.</summary>
+        /// <summary>Head forward at spawn — the gaze the view-cone clamp rotates back toward.
+        /// Since 2026-12 this is the gaze of the UN-TILTED head (<see cref="TiltSwing"/>), which
+        /// is the same vector whenever the world is not tilted.</summary>
         public Vector3 HeadForward;
+
+        /// <summary>
+        /// The local player's world-tilt swing this placement was computed under
+        /// (<see cref="WindowTilt"/>). The whole chain runs on the un-tilted head and its result
+        /// is carried back about <see cref="HeadPos"/> by this swing, so a replay must use the
+        /// SAME one: re-reading the live swing would fold a tilt change into a pose whose
+        /// contract is "a pure function of (spawn gaze, final geometry)". Read through
+        /// <see cref="SwingOf"/> — an anchor built before this field existed, or by a shared
+        /// path that does not set it, carries the all-zero default, which is not a rotation.
+        /// </summary>
+        public Quaternion TiltSwing;
 
         /// <summary>The RAW gaze pose (reading distance + stagger) BEFORE any clamp ran.</summary>
         public Vector3 RawPos;
@@ -928,6 +1026,13 @@ internal static partial class ModalFallback
     /// </summary>
     private static SpawnAnchor s_lastSpawnAnchor;
 
+    /// <summary>The swing an anchor was placed under; identity for the all-zero default.</summary>
+    private static Quaternion SwingOf(in SpawnAnchor anchor)
+    {
+        Quaternion q = anchor.TiltSwing;
+        return q.x == 0f && q.y == 0f && q.z == 0f && q.w == 0f ? Quaternion.identity : q;
+    }
+
     /// <summary>
     /// HMD-anchored pose at reading distance (DialogSurface pattern); false if no head camera.
     /// <paramref name="staggerIndex"/> nudges the window right+down so stacked secondary windows
@@ -983,6 +1088,12 @@ internal static partial class ModalFallback
         // would look like a second, independent measurement agreeing with the first.
         bool headSubstituted = false;
         string headEyeNote = string.Empty;
+        // THE WORLD TILT (2026-12, WindowTilt): everything from the head read below to the Upright
+        // guard runs on the UN-TILTED head, and the finished pose is carried back about headPos at
+        // the very end. Identity — and therefore every line below bit for bit what it was —
+        // whenever the world is not tilted. A shared window has already returned above and is
+        // never touched by it.
+        Quaternion tiltSwing;
 
         // ---- THE SHARED WINDOW ANCHOR, AND IT IS TRIED BEFORE ANYTHING ELSE (ModBuild 243) -------
         //
@@ -1045,6 +1156,7 @@ internal static partial class ModalFallback
             SpawnAnchor a = replay.Value;
             headPos = a.HeadPos;
             fwd = a.HeadForward;
+            tiltSwing = SwingOf(a);
             // Reference frame for the occupancy/audit text only: the replay re-uses the STORED
             // ArcYawDeg for the hard clamp (below) and never re-runs the seat search, so nothing
             // about this window's placement depends on this number.
@@ -1115,8 +1227,9 @@ internal static partial class ModalFallback
             scale = PanelLayout.WorldScale;
             Transform h = head.transform;
             headPos = h.position;
-            fwd = h.forward;
-            gazeYawDeg = SpawnGazeYawDeg(fwd, h.up);
+            tiltSwing = WindowTilt.Swing;
+            fwd = WindowTilt.ToLevel(tiltSwing, h.forward);
+            gazeYawDeg = SpawnGazeYawDeg(fwd, WindowTilt.ToLevel(tiltSwing, h.up));
             // THE VERTICAL REFERENCE MUST COME FROM A HEAD, NOT FROM A CAMERA THAT HAPPENS TO BE
             // CALLED ONE. ModBuild 198's report — "Alle Fenster spawnen jetzt UNTER dem Tisch",
             // photograph Tischbeine.jpg — is this read: the map room converts its permanent windows
@@ -1228,7 +1341,8 @@ internal static partial class ModalFallback
             else if (staggerIndex > 0)
             {
                 float step = SecondaryStaggerMeters * scale;
-                pos += h.right * (step * staggerIndex) - Vector3.up * (step * staggerIndex);
+                pos += WindowTilt.ToLevel(tiltSwing, h.right) * (step * staggerIndex)
+                       - Vector3.up * (step * staggerIndex);
                 // Item 3b: pull each stacked secondary window CLOSER to the head so it sits clearly
                 // in the foreground of its parent (nearer → also draws in front among equal-order hosts).
                 pos -= fwd * (SecondaryForegroundMeters * scale * staggerIndex);
@@ -1246,6 +1360,7 @@ internal static partial class ModalFallback
             Valid = true,
             HeadPos = headPos,
             HeadForward = fwd,
+            TiltSwing = tiltSwing,
             RawPos = rawPos,
             Scale = scale,
             StaggerIndex = staggerIndex,
@@ -1761,6 +1876,27 @@ internal static partial class ModalFallback
                                   + $"{MapRoom.MapRoomDriver.SeatFloor}.");
         }
 
+        // THE WORLD TILT, LAST (2026-12, WindowTilt). Everything above reasoned about the un-tilted
+        // head, so `pos` and `rot` are where the window would stand in an untilted session. Carry
+        // them back about the head: the offset swings with the head and the rotation becomes
+        // upright for the player. The log lines above print the level-frame pose on purpose —
+        // those are the numbers every clamp in this method compared. No-op at identity.
+        WindowTilt.FromLevelAboutHead(tiltSwing, headPos, ref pos, ref rot);
+        if (!WindowTilt.IsLevel(tiltSwing))
+        {
+            // And only now can the scene be cleared for real: see ClearSceneUnderTilt.
+            string? tiltSceneNote = ClearSceneUnderTilt(tiltSwing, headPos, halfSize, scale, ref pos);
+            VRLog.Info("WorldUI", "MODAL SPAWN TILT: "
+                                  + $"'{(self != null ? PanelLogName(self) : "<panel>")}' placed upright "
+                                  + $"for a player tilted {Quaternion.Angle(Quaternion.identity, tiltSwing):F1}° "
+                                  + $"at ({pos.x:F2},{pos.y:F2},{pos.z:F2}), "
+                                  + $"{(pos - headPos).magnitude / Mathf.Max(scale, 1e-4f):F2} m from the eyes"
+                                  + (replay.HasValue ? " (re-place)" : "")
+                                  + (tiltSceneNote == null
+                                      ? " — clear of the scene as placed."
+                                      : $" — {tiltSceneNote}."));
+        }
+
         // ANNOUNCE THE WRITE THAT IS ABOUT TO HAPPEN (ModBuild 197). This method computes a pose; it
         // is its CALLERS that write it — PlaceAtHmd (spawn), RefloatOpenWindows (presence regain)
         // and TickPoseRePlaceOne (the one pre-reveal re-place). Announcing HERE covers all three
@@ -2253,7 +2389,13 @@ internal static partial class ModalFallback
             if (!TryGetSceneHeightY(effectiveScale, out float sceneY))
                 continue;
             Vector2 half = PanelWorldHalfSize(wp.Panel, renderScale * grabScale);
-            float minCenterY = SceneBottomFloorY(sceneY, half.y, effectiveScale,
+            // Under a world tilt the window leans in WORLD space (WindowTilt), so its vertical
+            // extent is its half-height times the world-up share of its own up axis — the same
+            // measure ClearSceneUnderTilt placed it by. Unchanged in a session that never tilts.
+            float halfWorldY = frame != null && WindowTilt.Engaged
+                ? half.y * Mathf.Abs((frame.rotation * Vector3.up).y)
+                : half.y;
+            float minCenterY = SceneBottomFloorY(sceneY, halfWorldY, effectiveScale,
                 includeGrabBar: wp.Grab != null);
 
             Vector3 currentPos = frame != null ? frame.position : wp.Panel.HostGo.transform.position;

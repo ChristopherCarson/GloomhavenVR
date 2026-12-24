@@ -655,8 +655,24 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 785;
+    public const ushort ModBuild = 789;
 
+    // ModBuild789 — The phase paper ("Round N", "X's Turn") is seated and faced about the
+    //   player's own up under a world tilt, and follows the tilt swing while it is shown, so
+    //   it no longer leans by the tilt angle. Local-only surface; tilt 0 and the wire layout
+    //   are unchanged.
+    // ModBuild788 — Stick turns preserve the world's existing tilt plane, even when the
+    //   player is looking away from the board. Remove the turn's instant head re-aim so
+    //   smooth and snap turns rotate on that plane without an initial jump; explicit
+    //   recenter behavior and wire layout are unchanged.
+    // ModBuild787 — Private laser-hover prop hints and held figure/monster/prop details now
+    //   stay upright in the player's tilted frame. Discarded, burnt and item pile fans use
+    //   the owner's head up (including local/remote mirrors), without moving their board
+    //   anchors or changing the wire layout.
+    // ModBuild786 — The hand fan, empty-hand hint and remote/avatar mirror now orient to the
+    //   owner's head up instead of world up. This keeps cards upright in the player's frame
+    //   under world tilt and physical head roll while preserving palm attachment, pitch,
+    //   optional gaze bias and 1:1 remote presentation. No wire layout change.
     // ModBuild785 — Update shipped hand-fan default pitch angle (Cards/FanPitchDegrees) from
     //   12° to 20° per maintainer headset calibration (synced automatically via Defaults.*
     //   for both local CardFan and sparse Record 28 RemoteHandFan default decoding).

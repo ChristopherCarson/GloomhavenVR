@@ -31,6 +31,7 @@ Fliegen bleibt standardmäßig links, Drehen rechts; beides lässt sich unter **
 - **Gehaltene Figur skalieren:** Trigger der anderen Hand halten und die Hände auseinander oder zusammen bewegen.
 - **45°-Drehschritte:** Unter **Komfort ▸ Drehen** einschalten.
 - **Steigen/sinken:** Rechten Stick nach vorn/hinten drücken (standardmäßig an); ändern unter **Komfort ▸ Fortbewegung**.
+- **Weltneigung:** Das gesamte Szenario um bis zu 60° zu dir neigen unter **Komfort ▸ Welt greifen ▸ Weltneigung** (standardmäßig aus). Stick-Drehungen behalten diese geneigte Ebene bei, auch wenn du vom Brett weg schaust. Nur deine eigene Sicht ändert sich.
 
 Das interaktive Tutorial markiert die jeweilige Taste auf deinen Controllern.
 Ein- und ausschalten unter **Komfort ▸ Hände & Zielen**.
@@ -48,6 +49,9 @@ Ein- und ausschalten unter **Komfort ▸ Hände & Zielen**.
 | **Auswahlphase** | Handfläche nach oben drehen, um den Fächer zu öffnen. Zwei Karten mit dem Trigger nehmen und auf das Brett legen; das linke Fach bestimmt die Initiative. **Bestätigen** drücken. Über die Porträts in der Initiativreihenfolge die Karten für jeden eigenen Charakter auswählen. |
 | **Aktionsphase** | Ist dein Charakter am Zug, die obere oder untere Kartenaktion wählen, Ziele auswählen und verfügbare Gegenstände nutzen. Entscheidungen treffen und den Zug am Brett beenden. |
 | **Charaktere ansehen** | In der Auswahlphase zwischen eigenen Charakteren wechseln. In der Aktionsphase über die Initiativreihenfolge **jeden Charakter** ansehen: auch fremde und solche, die gerade nicht am Zug sind. Karten, Gegenstände und Entscheidungen bleiben einsehbar. Aktionen sind auf eigene Charaktere und die aktuellen Spielregeln beschränkt. |
+
+Der Handfächer zeigt zu deinem Kopf und bleibt relativ zu deiner Sicht aufrecht, auch wenn du
+die Welt neigst oder deinen Kopf zur Seite lehnst. Er folgt weiterhin deiner Hand.
 
 **Handkarten sortieren:** Eine Karte nehmen, über die gewünschte Lücke im Fächer halten und
 loslassen. Das geht bei eigenen Charakteren auf der Kampagnenkarte und in beiden Szenariophasen.
@@ -67,6 +71,7 @@ befestigte Brett ebenfalls.
 Die Stapel für **abgeworfene Karten**, **verbrannte Karten** und **Gegenstände** öffnen sich als
 Fächer. Auf dem Brett liegen auch **aktive Karten**, **Rückgängig**, **Überspringen**, Rast-Tasten
 und der Entscheidungsbereich.
+Die Stapelfächer bleiben über dem Brett und zeigen zu deinem Kopf, auch wenn die Welt geneigt ist.
 
 Um einen aktiven Karteneffekt zu beenden oder eine lebende Beschwörung zu entlassen, nimm ihre
 Karte aus dem aktiven Bereich und lege sie in die hervorgehobene Gegenstandsablage unter dem
@@ -88,6 +93,7 @@ Festhalten. Persönliche Quest und Elemente rücken darunter; Mitspieler sehen d
 Ein Feld, einen Gegner, eine Tür oder eine Truhe mit **Laser + Trigger** auswählen oder **Grip**
 halten und mit der Fingerspitze berühren. Eine Figur mit dem Trigger hochheben, um ihre Werte und
 ihren geplanten Zug zu sehen. Das Szenario mit beiden Händen greifen, verschieben, drehen und skalieren.
+Laser-Hinweise, Details gehaltener Figuren und die Runden-/Zug-Ansagen bleiben bei geneigter Welt in deiner Sicht aufrecht.
 
 **Flächeneffekt drehen:** Tippe kurz **B** im Uhrzeigersinn oder **Y** dagegen; beim Loslassen
 wird um 60° gedreht. Bestätige am Kontrollboard. Beide Sticks bleiben zur Bewegung verfügbar;

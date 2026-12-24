@@ -1087,18 +1087,18 @@ internal sealed class StatPanelSurface
         if (head == null)
             return false;
         float scale = PanelLayout.WorldScale;
-        Vector3 fromHead = anchorPos - head.transform.position;
-        fromHead.y = 0f;
-        if (fromHead.sqrMagnitude < 1e-4f)
-            fromHead = Vector3.forward;
-        fromHead.Normalize();
-        Vector3 side = Vector3.Cross(Vector3.up, fromHead); // unit: screen-right of the view axis
-        pos = anchorPos + (side * (HeldSideOffset * sideSign) + Vector3.up * HeldUpOffset) * scale;
+        Quaternion swing = WindowTilt.Swing;
+        pos = PrivateViewTilt.HeldDock(anchorPos, head.transform.position, swing, sideSign,
+            HeldSideOffset, HeldUpOffset, scale);
+        // The held-figure and held-prop cards are private. Their lateral/up offsets and
+        // yaw-only facing share this same player frame; neither the figure nor the hand
+        // contributes a roll, and the board's world pose remains untouched.
         Vector3 facing = pos - head.transform.position;
-        facing.y = 0f;
-        if (facing.sqrMagnitude < 1e-4f)
-            facing = fromHead;
-        rot = Quaternion.LookRotation(facing.normalized, Vector3.up);
+        Vector3 level = PrivateViewTilt.ToLevel(swing, facing);
+        level.y = 0f;
+        if (level.sqrMagnitude < 1e-4f)
+            facing = anchorPos - head.transform.position;
+        rot = PrivateViewTilt.Facing(facing, swing);
         return true;
     }
 
@@ -1128,18 +1128,10 @@ internal sealed class StatPanelSurface
             const float sideOffset = 0.30f;
             const float upOffset = 0.10f;
 
-            Vector3 fromHead = anchor.Value - head.transform.position;
-            fromHead.y = 0f;
-            if (fromHead.sqrMagnitude < 1e-4f)
-                fromHead = Vector3.forward;
-            fromHead.Normalize();
-            Vector3 side = Vector3.Cross(Vector3.up, fromHead); // unit: screen-right of the view axis
-            Vector3 pos = anchor.Value + (side * sideOffset + Vector3.up * upOffset) * scale;
-            Vector3 facing = pos - head.transform.position;
-            facing.y = 0f;
-            if (facing.sqrMagnitude < 1e-4f)
-                facing = fromHead;
-            Quaternion rot = Quaternion.LookRotation(facing.normalized, Vector3.up);
+            Quaternion swing = WindowTilt.Swing;
+            Vector3 pos = PrivateViewTilt.HeldDock(anchor.Value, head.transform.position, swing,
+                1f, sideOffset, upOffset, scale);
+            Quaternion rot = PrivateViewTilt.Facing(pos - head.transform.position, swing);
             CanvasConversion.PlaceHost(watch.Panel, pos, rot, scale * 0.6f);
             return;
         }

@@ -228,25 +228,25 @@ public class Plugin : BaseUnityPlugin
     internal static ConfigEntry<bool> MapHoverAnimation = null!;
 
     /// <summary>
-    /// [Rig] Demeo-style world tilt (degrees, 0-60) — FEATURE PARKED (user ruling 2026-08:
-    /// "macht zu viele Probleme, vorerst entfernen"). The entry stays bound so a tuned value
-    /// survives in the .cfg, but the runtime clamps the effective tilt to 0
-    /// (VRRigDriver.WorldTilt.cs, <c>TargetTiltDegrees</c>) and the UI row is gone.
-    /// Revival = remove that one clamp + restore the curated row (VROptionsTab.4.Curated.cs).
+    /// [Rig] Demeo-style world tilt (degrees, 0-60, default 0 = off). Read by
+    /// VRRigDriver.WorldTilt.cs (<c>TargetTiltDegrees</c>); scenario rig only, local only.
+    /// Parked 2026-08 by maintainer ruling ("macht zu viele Probleme, vorerst entfernen") and
+    /// revived 2026-12 on a contributor's request — history and the unverified parts are on
+    /// the banner in that file. Curated row: VROptionsTab.4.Curated.cs.
     /// </summary>
     internal static ConfigEntry<float> WorldTiltDegrees = null!;
 
     /// <summary>
     /// [Rig] Masked tilt re-aim: head yaw angular speed (deg/s) above which the frozen tilt
     /// axis may silently rotate toward the current view (VRRigDriver.TickWorldTilt).
-    /// Dormant while the world tilt is parked (tilt is forced to 0).
+    /// INERT since 2026-12: the head-turn re-aim is switched off (VRRigDriver.HeadTurnReaimEnabled).
     /// </summary>
     internal static ConfigEntry<float> MaskedReaimHeadRate = null!;
 
-    /// <summary>[Rig] Masked tilt re-aim: correction speed as a fraction of the head's yaw speed (subthreshold gain). Dormant while the world tilt is parked.</summary>
+    /// <summary>[Rig] Masked tilt re-aim: correction speed as a fraction of the head's yaw speed (subthreshold gain). INERT since 2026-12 (VRRigDriver.HeadTurnReaimEnabled).</summary>
     internal static ConfigEntry<float> MaskedReaimGain = null!;
 
-    /// <summary>[Rig] Masked tilt re-aim: view-vs-tilt yaw errors below this (degrees) are ignored entirely. Dormant while the world tilt is parked.</summary>
+    /// <summary>[Rig] Masked tilt re-aim: view-vs-tilt yaw errors below this (degrees) are ignored entirely. INERT since 2026-12 (VRRigDriver.HeadTurnReaimEnabled).</summary>
     internal static ConfigEntry<float> MaskedReaimDeadband = null!;
 
     /// <summary>Disable PPv2 (PostProcessLayer/PostProcessVolume) while VR runs (P1 default: on).</summary>
@@ -714,18 +714,23 @@ public class Plugin : BaseUnityPlugin
         WorldTiltDegrees = Config.Bind(
             "Rig", "WorldTiltDegrees", Defaults.WorldTiltDegrees,
             new ConfigDescription(
-                "LEGACY — no effect (feature PARKED 2026-08 by user ruling: the world tilt " +
-                "caused too many problems and is disabled for now; it may return later). This " +
-                "was the Demeo-style world tilt in degrees (0-60): the entire play area " +
-                "appeared tilted toward you, implemented rig-side and multiplayer-safe. The " +
-                "value is kept so a tuned angle survives in this file, but the runtime clamps " +
-                "the effective tilt to 0 regardless (VRRigDriver.WorldTilt.cs, " +
-                "TargetTiltDegrees). Revival = remove that one clamp and restore the curated " +
-                "options row.",
+                "Demeo-style world tilt in degrees (0-60, 0 = off): the entire play area — " +
+                "board, figures, other players and surroundings — appears tilted toward you, " +
+                "so far edges are easier to see. Implemented rig-side: only YOUR view changes, " +
+                "no game object moves, and other players merely see your avatar where your " +
+                "tilted viewpoint really is. Scenarios only. Applies live, no restart; a " +
+                "change animates over 0.2 s. Increase it in small steps — a strong tilt can be " +
+                "uncomfortable. Floating menu windows stay upright for you; the control board " +
+                "and the panels fixed around the table tilt with the world. " +
+                "History: PARKED 2026-08 for causing problems, revived 2026-12; set it back " +
+                "to 0 if it misbehaves.",
                 new AcceptableValueRange<float>(0f, 60f)));
         MaskedReaimHeadRate = Config.Bind(
             "Rig", "MaskedReaimHeadRate", Defaults.MaskedReaimHeadRate,
-            "LEGACY — no effect while the world tilt is parked (see [Rig] WorldTiltDegrees). " +
+            "LEGACY — no effect (2026-12: the world tilt no longer follows head turns — that " +
+            "re-aim visibly moved the world whenever you looked left or right. The tilt " +
+            "direction now changes only on a recenter, a stick turn, or while you drag the " +
+            "world). It was: " +
             "World tilt only: when you physically turn your body/head, the direction the " +
             "tilt tips toward is silently re-aimed to your view — but ONLY while your head " +
             "is rotating faster than this threshold (degrees per second), so the correction " +
@@ -733,14 +738,16 @@ public class Plugin : BaseUnityPlugin
             "Below the threshold the world stays bit-frozen. Default 30.");
         MaskedReaimGain = Config.Bind(
             "Rig", "MaskedReaimGain", Defaults.MaskedReaimGain,
-            "LEGACY — no effect while the world tilt is parked (see [Rig] WorldTiltDegrees). " +
+            "LEGACY — no effect (2026-12: the world tilt no longer follows head turns, see " +
+            "[Rig] MaskedReaimHeadRate). It was: " +
             "World tilt only: speed of the masked tilt re-aim as a fraction of your head's " +
             "yaw speed (0-0.5). 0.15 = the axis re-aims at 15% of however fast your head is " +
             "turning — far below the ~20% rotation-gain detection threshold, so the world " +
             "never visibly moves. Higher converges faster but risks being noticeable.");
         MaskedReaimDeadband = Config.Bind(
             "Rig", "MaskedReaimDeadband", Defaults.MaskedReaimDeadband,
-            "LEGACY — no effect while the world tilt is parked (see [Rig] WorldTiltDegrees). " +
+            "LEGACY — no effect (2026-12: the world tilt no longer follows head turns, see " +
+            "[Rig] MaskedReaimHeadRate). It was: " +
             "World tilt only: view-vs-tilt direction errors smaller than this (degrees) are " +
             "ignored — ordinary looking-around never triggers any correction, and a residual " +
             "misalignment this small is visually indistinguishable from a perfect aim.");
