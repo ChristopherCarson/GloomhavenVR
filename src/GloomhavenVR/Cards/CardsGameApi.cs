@@ -67,7 +67,9 @@ internal static class CardsGameApi
     /// surrender (<see cref="ItemPickHand"/>), the local anchor for a party reward forfeit
     /// (<see cref="LoseRewardPickHand"/>) and the actor stepping through the boots' ± phase
     /// (<see cref="InitiativeAdjustHand"/>), and — last, and only where the game presents this
-    /// client no hand of its own — the character a card played on SOMEBODY ELSE'S turn has handed
+    /// client no hand of its own — the character at turn while a START-OF-TURN ability is resolved
+    /// before the game has presented its hand (<see cref="TurnStartBonusHand"/>) and the character
+    /// a card played on SOMEBODY ELSE'S turn has handed
     /// the action to (<see cref="CommandedActorHand"/>). <see cref="ActiveHand"/> names nobody: it is
     /// <c>CardsHandManager.CurrentHand</c>, whatever character tab the game last happened to
     /// switch to — which is exactly why it can be STALE (the reason three of the entries above
@@ -86,7 +88,150 @@ internal static class CardsGameApi
         ?? ItemPickHand()
         ?? LoseRewardPickHand()
         ?? InitiativeAdjustHand()
+        ?? TurnStartBonusHand()
         ?? CommandedActorHand();
+
+    /// <summary>Stable id of the character <see cref="TurnStartBonusHand"/> last announced a claim
+    /// for (0 = none), so its evidence line is one edge per ability and never per frame.</summary>
+    private static int _turnStartBonusLogged;
+
+    /// <summary>
+    /// THE HAND OF THE CHARACTER AT TURN WHILE A START-OF-TURN ABILITY IS BEING RESOLVED — the
+    /// persistent "at the start of each of your next five turns …" cards
+    /// (<c>CStartTurnAbilityActiveBonus</c>), which the game runs BEFORE it presents that
+    /// character's hand.
+    ///
+    /// <para>REPORT (contributor, 2026-12-25, verbatim): "There is one more softblocking bug with
+    /// the Void Warden. When using the card Signs of Void, it forces the Void Warden to attempt to
+    /// select an enemy for the next five turns (before they select their first action). They can
+    /// make the selection, but the code path that bring the 'Confirm Target' or 'Skip Ability'
+    /// button to their dashboard is missing."</para>
+    ///
+    /// <para>ROOT CAUSE, read off the game's own source. A turn normally presents its character
+    /// through <c>ActionSelectionPhaseStart</c>, whose <c>CardsHandManager.Show(playerActor2,
+    /// ActionSelection, …)</c> (Choreographer.cs:4022) ends in <c>SwitchHand</c>. A start-of-turn
+    /// ability runs one phase EARLIER, and three facts line up:</para>
+    /// <list type="number">
+    /// <item><b>The rules raise the ability from the StartTurn phase.</b>
+    ///   <c>PhaseManager.SetNextPhase(StartTurn)</c> collects the pending bonuses, sends
+    ///   <c>CStartTurn_MessageData(actor, skipNextPhase: true)</c> and calls
+    ///   <c>StartActiveBonusOrScenarioModifierAbility(skipNextPhase: true)</c>
+    ///   (PhaseManager.cs:201-203), which sets <c>GameState.SkipNextPhase</c> (:375),
+    ///   <c>CurrentActionInitiator = ActiveBonus</c> (:425) and pushes an Action phase for the
+    ///   ability. Action selection only starts once that chain has ended (:521-534).</item>
+    /// <item><b>The game puts the hands AWAY and never presents the acting one.</b> The
+    ///   <c>StartTurn</c> message sets <c>m_CurrentActor</c> and switches no hand; the initiative
+    ///   track's own portrait select skips <c>SwitchHand</c> on that message
+    ///   (InitiativeTrackPlayerAvatar.cs:24). <c>StartTurnActiveBonusTriggered</c> then calls
+    ///   <c>CardsHandManager.Hide()</c> (Choreographer.cs:11657-11660), which clears
+    ///   <c>isShown</c> and leaves <c>currentHand</c> where it was (CardsHandManager.cs:899-922).
+    ///   The target pick that follows would switch the hand, but only behind
+    ///   <c>CardsHandManager.Instance.IsShown &amp;&amp; !IsShowingPlayerHand(actor)</c>
+    ///   (Choreographer.cs:5999-6003) — false, because the hands were just hidden. So
+    ///   <see cref="ActiveHand"/> is whichever character acted LAST.</item>
+    /// <item><b>The mod reads that leftover as the owner of the keycaps.</b> In multiplayer it is
+    ///   usually a teammate's hand, <c>CardsDriver.CurrentHand</c> maps it to null behind
+    ///   <see cref="IsLocalHand"/>, and <c>PlayTray.TickStatus</c> hides confirm, undo and skip
+    ///   (each starts with <c>hand != null</c>): the reported state. When the leftover is another
+    ///   character of the same player (and offline), the keycaps belong to that character's board
+    ///   instead, and <c>PlayTray.ConfirmCapsForeignView</c> can hide them once the player looks
+    ///   at the character whose turn it actually is.</item>
+    /// </list>
+    /// <para>The game itself is waiting on that player throughout: <c>m_CurrentActor</c> is his
+    /// character, so <c>ThisPlayerHasTurnControl</c> is true, the board click is accepted and
+    /// <c>ReadyButton</c>/<c>SkipButton</c> arm (ReadyButton.cs:501, SkipButton.cs:162,
+    /// Choreographer.cs:6154-6163). Flat play has its 2D buttons; the VR board had none.</para>
+    ///
+    /// <para>WHICH CARDS (DLC_JoTL_Global.ruleset, <c>Behaviour: StartTurnAbility</c>). Signs of
+    /// the Void (bottom: Curse, Range 2, one enemy) and Commanding Presence (top: one ally within
+    /// Range 3 performs Attack 2 — its ally pick is this case, the ally's own attack is then
+    /// <see cref="CommandedActorHand"/>'s). The rule is the game's, not the card's, so any other
+    /// start-of-turn bonus that asks for a pick is covered.</para>
+    ///
+    /// <para>THE CLAIM, every clause load-bearing:</para>
+    /// <list type="bullet">
+    /// <item><c>CurrentActionInitiator == ActiveBonus &amp;&amp; SkipNextPhase</c> — the flow
+    ///   discriminator: an ability raised by an active bonus, in the one chain the rules start
+    ///   from StartTurn. Two static reads, false for all of ordinary play. End-of-turn and
+    ///   round-level bonuses (<c>SkipNextPhase</c> false) keep their existing presentation: the
+    ///   first already has the acting hand presented, the second hands the action over and is
+    ///   <see cref="CommandedActorHand"/>'s.</item>
+    /// <item><b>This seat is the one being asked</b> — <c>ThisPlayerHasTurnControl</c>, the
+    ///   property the game arms its own confirm and skip on.</item>
+    /// <item><b>The character is the one at TURN</b>, through
+    ///   <c>Board.CharacterFocus.TurnActor</c> and no second resolver: the focus pin
+    ///   (<c>CharacterFocus.PinnedActor</c>) reads the same property, so the hex pick and its
+    ///   confirm cannot name two characters. It also keeps the maintainer's ruling quoted there
+    ///   when the ability commands another figure: the turn owner's cards stay.</item>
+    /// <item><b>The game presents this client no hand of its own</b> — the hands are hidden, or
+    ///   the one shown is not ours. A hand the game deliberately shows a local player DURING the
+    ///   ability (a card pick it raises) is left alone, which is what keeps this from taking a
+    ///   pick away from the character that owes it.</item>
+    /// </list>
+    /// <para>So it can only ever replace a leftover with the hand of the character the game is
+    /// asking, for the length of that ability. Action selection then presents the same hand
+    /// through <see cref="ActionSelectionHand"/>, so the board does not change character.</para>
+    ///
+    /// <para>EVIDENCE AND ITS LIMIT. Source-proven end to end; NOT reproduced on hardware and not
+    /// log-confirmed. The line below is the falsifier: it must appear when the pick opens, and the
+    /// keycap lines must follow it.</para>
+    ///
+    /// <para>REJECTED: presenting the acting character in every Action phase. The game shows
+    /// other hands on purpose in that phase (card picks owed by another character), and a figure
+    /// driven on somebody else's turn must not take the board. REJECTED: <c>SwitchHand</c> — it
+    /// writes game UI state from presentation code and un-hides hands the game just hid.</para>
+    /// </summary>
+    internal static CardsHandUI? TurnStartBonusHand()
+    {
+        CardsHandUI? claimed = null;
+        CardsHandUI? leftover = null;
+        bool handsShown = false;
+        Choreographer c = Choreographer.s_Choreographer;
+        if (GameState.CurrentActionInitiator == GameState.EActionInitiator.ActiveBonus
+            && GameState.SkipNextPhase
+            && c != null && c.ThisPlayerHasTurnControl)
+        {
+            CPlayerActor? turn = Board.CharacterFocus.TurnActor;
+            CardsHandManager manager = CardsHandManager.Instance;
+            if (turn != null && !turn.IsDead && ControlsActor(turn) && manager != null)
+            {
+                leftover = ActiveHand();
+                handsShown = manager.IsShown;
+                if (!handsShown || leftover == null || !IsLocalHand(leftover))
+                {
+                    CardsHandUI hand = manager.GetHand(turn);
+                    if (hand != null && !ReferenceEquals(hand, leftover))
+                        claimed = hand;
+                }
+            }
+        }
+
+        int id = claimed != null ? claimed.PlayerActor.ID : 0;
+        if (id != _turnStartBonusLogged)
+        {
+            _turnStartBonusLogged = id;
+            if (claimed != null)
+            {
+                string left = leftover != null && leftover.PlayerActor != null
+                    ? $"'{ActorLabel(leftover.PlayerActor)}'"
+                    : "none";
+                // HW-VERIFY: edge-only. The evidence for the start-of-turn ability soft-lock.
+                VRLog.Note("Cards", "TURN-START ABILITY: the game is asking " +
+                                    $"'{ActorLabel(claimed.PlayerActor)}', which this client controls, " +
+                                    "to resolve a start-of-turn ability before it has presented that " +
+                                    $"character's hand (hand left presented: {left}, hands shown: " +
+                                    $"{handsShown}). The control board now presents this character so " +
+                                    "its confirm/undo/skip keycaps are reachable (the game's own " +
+                                    $"button: {DescribeConfirmGate()}).");
+            }
+            else
+            {
+                VRLog.Info("Cards", "TURN-START ABILITY: ended — the board follows the game's " +
+                                    "presented hand again.");
+            }
+        }
+        return claimed;
+    }
 
     /// <summary>Stable id of the character <see cref="CommandedActorHand"/> last announced a claim
     /// for (0 = none), so its evidence line is one edge per hand-over and never per frame.</summary>

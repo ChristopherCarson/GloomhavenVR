@@ -12,6 +12,10 @@ It also executes the production deciding-hand chain, CurrentHand and the focus p
 for an action another player's card hands to a local character (the Voidwarden's
 "an ally performs ..." abilities). The native hand-over state is a declared port;
 which hand the board's commit seams then read is production code.
+
+The same chain is executed for a start-of-turn ability (the Voidwarden's Signs of the
+Void), which the game resolves after hiding the hands and before presenting the acting
+character's. The rules-side initiator and the native hand visibility are declared ports.
 """
 import argparse
 import hashlib
@@ -63,7 +67,7 @@ def main():
     focus_path = ROOT / 'src/GloomhavenVR/Board/CharacterFocus.cs'
     api, flow, update, focus = (p.read_text() for p in (api_path, flow_path, update_path, focus_path))
     api_signatures = ['internal static CardsHandUI? ActiveHand(', 'internal static CPlayerActor? SelectionHandDrift(', 'internal static bool SwitchHandTo(',
-                      'internal static CardsHandUI? CommandedActorHand(']
+                      'internal static CardsHandUI? CommandedActorHand(', 'internal static CardsHandUI? TurnStartBonusHand(']
     driver_signatures = ['private void PumpSelectionHandSwitch(', 'private void UpdateWantedSlots(', 'private bool PlacementIsOffered(']
     if args.native_story:
         api_signatures.append('internal static bool IsCardCommitBlocked(')
@@ -120,6 +124,12 @@ def main():
         ('commanded-seat', 'ProductionApi.cs', '&& c.ThisPlayerHasTurnControl && ControlsActor(actor))', '&& ControlsActor(actor))', 'The seat the game is not asking'),
         ('commanded-turn-owner-hand', 'ProductionApi.cs', 'if (presented == null || !IsLocalHand(presented))', 'if (bool.Parse("true"))', "the turn owner's presented hand must stay"),
         ('commanded-pin', 'ProductionFocus.cs', 'acting = commanded != null ? commanded.PlayerActor : null;', 'acting = null;', 'must pin the view'),
+        ('turn-start-claim', 'ProductionApi.cs', '?? TurnStartBonusHand()', '', 'must be presented, or its confirm is unreachable'),
+        ('turn-start-seat', 'ProductionApi.cs', '&& c != null && c.ThisPlayerHasTurnControl)', '&& c != null)', 'A seat the game is not asking'),
+        ('turn-start-ownership', 'ProductionApi.cs', '&& ControlsActor(turn) ', ' ', 'does not own must not be claimed'),
+        ('turn-start-chain', 'ProductionApi.cs', '&& GameState.SkipNextPhase', '', 'Only a bonus raised from the start of a turn'),
+        ('turn-start-hidden-leftover', 'ProductionApi.cs', '!handsShown || ', '', 'A hidden leftover hand of the same player'),
+        ('turn-start-shown-hand', 'ProductionApi.cs', 'if (!handsShown || leftover == null || !IsLocalHand(leftover))', 'if (bool.Parse("true"))', 'deliberately shows this player'),
     ]
     if args.native_story:
         controls += [

@@ -17,8 +17,13 @@ namespace ScenarioRuleLibrary
     // Rules-side turn and hand-over state, written by the native SRL in the real game.
     internal static class GameState
     {
+        internal enum EActionInitiator { None, AbilityCard, ActiveBonus }
         internal static bool OverridingCurrentActor;
         internal static CActor? TurnActor;
+        // Set by the rules when an active bonus raises an action; SkipNextPhase marks the one
+        // chain they start from the StartTurn phase.
+        internal static EActionInitiator CurrentActionInitiator;
+        internal static bool SkipNextPhase;
     }
     internal class CPhase
     {
@@ -44,6 +49,8 @@ internal sealed class CardsHandManager
     internal CardsHandUI CurrentHand = null!;
     internal List<CardsHandUI> CardHandsUI = new();
     internal int NativeSwitches;
+    // Native visibility: Show/SwitchHand set it, Hide clears it and leaves CurrentHand in place.
+    internal bool IsShown = true;
     internal CardsHandUI GetHand(CPlayerActor actor) => CardHandsUI.FirstOrDefault(h => ReferenceEquals(h.PlayerActor, actor))!;
     internal CardsHandUI GetActiveHand() => CurrentHand;
     internal void SwitchHand(CPlayerActor actor)
@@ -126,6 +133,7 @@ namespace GloomhavenVR.Cards
         internal static CActor? Selected;
         internal static CardsHandUI? Decision;
         private static int _commandedActorLogged;
+        private static int _turnStartBonusLogged;
 #if NATIVE_STORY_PROOF
         private static float _storyDelayFirstSeen;
         private static bool StoryDisplayDelayIsAlive(StoryController? story)

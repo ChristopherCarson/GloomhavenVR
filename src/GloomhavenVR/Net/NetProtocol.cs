@@ -655,7 +655,21 @@ internal static class NetProtocol
     /// block comment above — bump by +1 on every build handed to another player).
     /// Build 2: remote-board 1:1 parity round (board-UI record 4, fan-anchor record 5,
     /// 15 Hz board pose while moving).</summary>
-    public const ushort ModBuild = 790;
+    public const ushort ModBuild = 791;
+
+    // ModBuild791 — Soft-lock on a start-of-turn ability (the Voidwarden's Signs of the Void:
+    //   "at the start of each of your next five turns" curse one enemy; also Commanding Presence's
+    //   ally pick). The rules raise that ability from the StartTurn phase, one phase before action
+    //   selection presents the character's hand, and the game hides the hands for it without
+    //   switching to the acting one. The board therefore kept reading whichever character acted
+    //   last: a teammate's hand resolved to "no hand" and Confirm/Undo/Skip stayed hidden while
+    //   the game waited on exactly that player; a leftover hand of the same player put them on
+    //   the wrong character's board. CardsGameApi.TurnStartBonusHand now claims the hand of the
+    //   character at turn for the length of that ability, only on the seat the game is asking and
+    //   only while the game presents this client no hand of its own. End-of-turn and round-level
+    //   bonuses, ordinary card actions and hands the game shows during the ability are unchanged.
+    //   No wire layout change. Source-proven against the decompiled game and rule data; not yet
+    //   reproduced on hardware — grep 'TURN-START ABILITY' in the acting player's log.
 
     // ModBuild790 — Multiplayer soft-lock when another player's card hands the action to one
     //   of your characters (the Voidwarden's "an ally performs …" abilities, CAbilityControlActor

@@ -22,6 +22,8 @@ internal static class Program
         CardsGameApi.Decision = null;
         GameState.OverridingCurrentActor = false;
         GameState.TurnActor = null;
+        GameState.CurrentActionInitiator = GameState.EActionInitiator.None;
+        GameState.SkipNextPhase = false;
         _foreign.ID = 11; _mine.ID = 22;
         ModalFallback.BlockingWindowModalActive = false;
 #if NATIVE_STORY_PROOF
@@ -91,6 +93,85 @@ internal static class Program
         CardsHandManager.Instance.CardHandsUI.Add(otherHand);
         CardsGameApi.Decision = otherHand;
         Check(ReferenceEquals(driver.GameHand, otherHand), "A genuine modal decision must outrank the commanded hex pick");
+    }
+    // Our character's turn has just started with a persistent start-of-turn bonus (Signs of the
+    // Void). The rules raised its ability from the StartTurn phase; the native
+    // StartTurnActiveBonusTriggered handler hid the hands and left the previous actor's — here a
+    // teammate's — as the presenter. The native target pick is waiting on our seat.
+    private static CardsDriver TurnStart()
+    {
+        var driver = Reset();
+        PhaseManager.PhaseType = CPhase.PhaseType.Action;
+        _foreign.IsUnderMyControl = false;
+        CardsHandManager.Instance.IsShown = false;
+        GameState.TurnActor = _mine;
+        GameState.CurrentActionInitiator = GameState.EActionInitiator.ActiveBonus;
+        GameState.SkipNextPhase = true;
+        var choreographer = Choreographer.s_Choreographer;
+        choreographer.CurrentActor = _mine;
+        choreographer.ThisPlayerHasTurnControl = true;
+        choreographer.m_WaitState = new Choreographer.CWaitState { m_State = Choreographer.ChoreographerStateType.WaitingForTileSelected };
+        return driver;
+    }
+    private static CardsHandUI AddOwnedHand()
+    {
+        var hand = new CardsHandUI(new CPlayerActor("other", true) { ID = 33 });
+        CardsHandManager.Instance.CardHandsUI.Add(hand);
+        return hand;
+    }
+    private static void TurnStartAbility()
+    {
+        const string claim = "TURN-START ABILITY: the game is asking";
+        var driver = TurnStart();
+        Check(ReferenceEquals(driver.GameHand, _myHand), "A character resolving a start-of-turn ability must be presented, or its confirm is unreachable");
+        Check(ReferenceEquals(GloomhavenVR.Board.CharacterFocus.PinnedActor, _mine), "The start-of-turn pick and its confirm must name the same character");
+        for (int i = 0; i < 20; i++) Check(ReferenceEquals(driver.GameHand, _myHand), "The claim must hold for the whole start-of-turn ability");
+        Check(VRLog.Lines.Count(line => line.Contains("TURN-START ABILITY")) == 1, "The start-of-turn claim must be reported once, not per frame");
+        GameState.CurrentActionInitiator = GameState.EActionInitiator.None;
+        Check(driver.GameHand == null, "The end of the start-of-turn ability must return the board to the game's presented hand");
+        Check(VRLog.Lines.Count(line => line.Contains("TURN-START ABILITY")) == 2, "The end of the start-of-turn ability must be reported once");
+
+        driver = TurnStart(); GameState.TurnActor = _foreign; Choreographer.s_Choreographer.CurrentActor = _foreign;
+        Choreographer.s_Choreographer.ThisPlayerHasTurnControl = false;
+        Check(driver.GameHand == null && VRLog.Lines.Count == 0, "A teammate's start-of-turn ability must keep presenting no hand and report nothing");
+        driver = TurnStart(); Choreographer.s_Choreographer.ThisPlayerHasTurnControl = false;
+        Check(driver.GameHand == null, "A seat the game is not asking must not be offered the start-of-turn ability");
+        driver = TurnStart(); _mine.ListedMine = false; _mine.IsUnderMyControl = true;
+        Check(CardsGameApi.DecidingHand() == null, "A start-of-turn character this client does not own must not be claimed");
+        driver = TurnStart(); _mine.IsDead = true;
+        Check(driver.GameHand == null, "An exhausted character's start-of-turn ability must not be claimed");
+        driver = TurnStart(); CardsHandManager.Instance.CardHandsUI.Remove(_myHand);
+        Check(driver.GameHand == null, "A start-of-turn character without a native hand must not be claimed");
+        driver = TurnStart(); GameState.SkipNextPhase = false;
+        Check(driver.GameHand == null, "Only a bonus raised from the start of a turn may be claimed");
+        driver = TurnStart(); GameState.CurrentActionInitiator = GameState.EActionInitiator.AbilityCard;
+        Check(driver.GameHand == null, "An ordinary card action must not be claimed as a start-of-turn ability");
+
+        driver = TurnStart();
+        var otherHand = AddOwnedHand();
+        CardsHandManager.Instance.CurrentHand = otherHand;
+        Check(ReferenceEquals(driver.GameHand, _myHand), "A hidden leftover hand of the same player must not keep the confirm on the wrong character");
+        CardsHandManager.Instance.IsShown = true;
+        Check(CardsGameApi.DecidingHand() == null && ReferenceEquals(driver.GameHand, otherHand),
+            "A hand the game deliberately shows this player during the ability must stay");
+        driver = TurnStart(); CardsHandManager.Instance.IsShown = true;
+        Check(ReferenceEquals(driver.GameHand, _myHand), "A teammate's hand that is still shown must not hide the start-of-turn confirm");
+        driver = TurnStart(); CardsHandManager.Instance.CurrentHand = _myHand;
+        Check(CardsGameApi.DecidingHand() == null && ReferenceEquals(driver.GameHand, _myHand), "A character the game already presents needs no claim");
+        driver = TurnStart(); Choreographer.s_Choreographer.CurrentActor = new CHeroSummonActor { Summoner = _mine };
+        Check(ReferenceEquals(driver.GameHand, _myHand), "A summon's start-of-turn ability belongs on its summoner's board");
+
+        // The ability commands another figure (Commanding Presence): the rules hand the action over.
+        driver = TurnStart(); otherHand = AddOwnedHand();
+        GameState.OverridingCurrentActor = true; Choreographer.s_Choreographer.CurrentActor = otherHand.PlayerActor;
+        Check(ReferenceEquals(driver.GameHand, _myHand) && ReferenceEquals(GloomhavenVR.Board.CharacterFocus.PinnedActor, _mine),
+            "While a start-of-turn ability commands another of this player's characters, the turn owner's board keeps the confirm");
+        driver = TurnStart(); GameState.TurnActor = _foreign; GameState.OverridingCurrentActor = true;
+        Check(ReferenceEquals(driver.GameHand, _myHand) && VRLog.Lines.Count(line => line.Contains("COMMANDED ACTION")) == 1
+            && !VRLog.Lines.Any(line => line.Contains(claim)),
+            "A character commanded by a teammate's start-of-turn ability must stay with the hand-over claim");
+        driver = TurnStart(); otherHand = AddOwnedHand(); CardsGameApi.Decision = otherHand;
+        Check(ReferenceEquals(driver.GameHand, otherHand), "A genuine modal decision must outrank the start-of-turn pick");
     }
     private static void Main()
     {
@@ -168,6 +249,7 @@ internal static class Program
         Check(driver.Wanted == 3 && VRLog.Lines.Single().Contains("'replacement'"), "The recovered overlay and lifecycle report must both identify the fresh native hand");
 
         CommandedAction();
+        TurnStartAbility();
 
 #if NATIVE_STORY_PROOF
         // Paired763: the hidden original intro remains visible to native state,
